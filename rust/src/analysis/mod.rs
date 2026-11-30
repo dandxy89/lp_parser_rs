@@ -47,6 +47,9 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 
 mod diagnostics;
 mod domains;
+// Public for the TUI presolve; not part of the supported API.
+#[doc(hidden)]
+pub mod propagate;
 mod rows;
 
 pub use diagnostics::{
