@@ -44,6 +44,7 @@
 //! ```
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
+use std::str::FromStr;
 
 mod diagnostics;
 mod domains;
@@ -53,11 +54,11 @@ pub mod propagate;
 mod rows;
 
 pub use diagnostics::{
-    Certainty, DiagnosticCategory, DiagnosticCode, DiagnosticSubject, DiagnosticsConfig, ModelDiagnostic, ModelDiagnostics, RelatedSubject,
-    SubjectSite,
+    Certainty, DiagnosticCategory, DiagnosticCode, DiagnosticFilter, DiagnosticSubject, DiagnosticsConfig, MAX_PROPAGATION_ROUNDS,
+    ModelDiagnostic, ModelDiagnostics, RelatedSubject, SubjectSite, Suggestion,
 };
 
-use crate::error::EntityKind;
+use crate::error::{EntityKind, LpParseError};
 use crate::interner::NameId;
 use crate::model::{ComparisonOp, Constraint, ConstraintClass, SOSType, VariableKind};
 use crate::problem::LpProblem;
@@ -400,6 +401,56 @@ pub enum IssueSeverity {
     Warning,
     /// Informational only
     Info,
+}
+
+impl IssueSeverity {
+    /// Every severity, least severe first.
+    pub const ALL: [Self; 3] = [Self::Info, Self::Warning, Self::Error];
+
+    /// Lower-case name (`info`, `warning`, `error`), the form [`FromStr`] reads
+    /// and settings files use. [`Display`] keeps the upper-case form.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+
+    /// Position in the ordering: higher is worse.
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Info => 0,
+            Self::Warning => 1,
+            Self::Error => 2,
+        }
+    }
+}
+
+/// Orders by how bad the severity is: `Info < Warning < Error`.
+impl PartialOrd for IssueSeverity {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for IssueSeverity {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.rank().cmp(&other.rank())
+    }
+}
+
+impl FromStr for IssueSeverity {
+    type Err = LpParseError;
+
+    /// Reads `info`, `warning` or `error`, ignoring case.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|severity| severity.as_str().eq_ignore_ascii_case(text))
+            .ok_or_else(|| LpParseError::validation_error(format!("unknown severity '{text}'; expected info, warning or error")))
+    }
 }
 
 impl Display for IssueSeverity {
@@ -1188,6 +1239,12 @@ mod tests {
         assert_eq!(IssueSeverity::Error.to_string(), "ERROR");
         assert_eq!(IssueSeverity::Warning.to_string(), "WARNING");
         assert_eq!(IssueSeverity::Info.to_string(), "INFO");
+        assert!(IssueSeverity::Info < IssueSeverity::Warning && IssueSeverity::Warning < IssueSeverity::Error);
+        for severity in IssueSeverity::ALL {
+            assert_eq!(severity.as_str().parse::<IssueSeverity>().unwrap(), severity);
+            assert_eq!(severity.to_string().parse::<IssueSeverity>().unwrap(), severity, "case is ignored");
+        }
+        assert!("loud".parse::<IssueSeverity>().is_err());
     }
 
     #[test]

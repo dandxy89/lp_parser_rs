@@ -30,6 +30,7 @@
 //! # Ok::<(), lp_parser_rs::LpParseError>(())
 //! ```
 
+use std::cmp::Reverse;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::str::FromStr;
 
@@ -39,6 +40,9 @@ use super::{AnalysisConfig, IssueSeverity};
 use crate::error::{EntityKind, LpParseError, LpResult};
 use crate::interner::NameId;
 use crate::problem::LpProblem;
+
+/// Largest accepted `propagation_rounds`; propagation reaches a fixpoint long before this.
+pub const MAX_PROPAGATION_ROUNDS: usize = 100;
 
 /// Configuration for [`LpProblem::diagnostics_with_config`].
 ///
@@ -59,6 +63,12 @@ pub struct DiagnosticsConfig {
     pub rhs_coefficient_ratio_threshold: f64,
     /// Diagnostics kept per code before `diagnostics-truncated` is emitted (default 1000).
     pub max_per_code: usize,
+    /// Smallest ratio of a big-M coefficient to its tightest valid value that `big-m-loose` reports (default 2).
+    pub big_m_min_ratio: f64,
+    /// The solver's integrality tolerance, used by `big-m-integrality-leak` (default 1e-6).
+    pub integrality_tolerance: f64,
+    /// Rounds of bound propagation the MIP checks run (default 3; 0 uses declared bounds only).
+    pub propagation_rounds: usize,
 }
 
 impl Default for DiagnosticsConfig {
@@ -69,6 +79,9 @@ impl Default for DiagnosticsConfig {
             equality_tolerance: 1e-9,
             rhs_coefficient_ratio_threshold: 1e9,
             max_per_code: 1000,
+            big_m_min_ratio: 2.0,
+            integrality_tolerance: 1e-6,
+            propagation_rounds: 3,
         }
     }
 }
@@ -78,7 +91,10 @@ impl DiagnosticsConfig {
     ///
     /// # Errors
     ///
-    /// Validation error when any tolerance is negative, NaN or infinite, or `max_per_code == 0`.
+    /// Validation error when any tolerance is negative, NaN or infinite, the small coefficient
+    /// threshold exceeds the large one, `max_per_code == 0`,
+    /// `big_m_min_ratio` is below 1 or not finite, `integrality_tolerance` is not in (0, 1)
+    /// or `propagation_rounds` exceeds [`MAX_PROPAGATION_ROUNDS`].
     pub fn validate(&self) -> LpResult<()> {
         for (name, value) in [
             ("feasibility_tolerance", self.feasibility_tolerance),
@@ -93,8 +109,32 @@ impl DiagnosticsConfig {
                 return Err(LpParseError::validation_error(format!("{name} must be finite and non-negative, got {value}")));
             }
         }
+        if self.thresholds.small_coefficient_threshold > self.thresholds.large_coefficient_threshold {
+            return Err(LpParseError::validation_error(format!(
+                "small_coefficient_threshold ({}) must not exceed large_coefficient_threshold ({})",
+                self.thresholds.small_coefficient_threshold, self.thresholds.large_coefficient_threshold
+            )));
+        }
         if self.max_per_code == 0 {
             return Err(LpParseError::validation_error("max_per_code must be at least 1"));
+        }
+        if !self.big_m_min_ratio.is_finite() || self.big_m_min_ratio < 1.0 {
+            return Err(LpParseError::validation_error(format!(
+                "big_m_min_ratio must be finite and at least 1, got {}",
+                self.big_m_min_ratio
+            )));
+        }
+        if !(self.integrality_tolerance > 0.0 && self.integrality_tolerance < 1.0) {
+            return Err(LpParseError::validation_error(format!(
+                "integrality_tolerance must be in (0, 1), got {}",
+                self.integrality_tolerance
+            )));
+        }
+        if self.propagation_rounds > MAX_PROPAGATION_ROUNDS {
+            return Err(LpParseError::validation_error(format!(
+                "propagation_rounds must be at most {MAX_PROPAGATION_ROUNDS}, got {}",
+                self.propagation_rounds
+            )));
         }
         Ok(())
     }
@@ -230,6 +270,28 @@ pub struct RelatedSubject {
 impl RelatedSubject {
     pub(super) fn new(subject: DiagnosticSubject, note: impl Into<String>) -> Self {
         Self { subject, note: note.into() }
+    }
+}
+
+/// A concrete edit that would resolve a finding: change the coefficient of one variable in the subject row.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Suggestion {
+    /// The variable whose coefficient in the subject row should change.
+    pub coefficient_of: String,
+    /// The coefficient as written (summed over repeated terms).
+    pub current: f64,
+    /// The coefficient to use instead.
+    pub proposed: f64,
+}
+
+impl Suggestion {
+    /// A suggestion to change `coefficient_of`'s coefficient from `current` to `proposed`.
+    pub fn new(coefficient_of: impl Into<String>, current: f64, proposed: f64) -> Self {
+        debug_assert!(current.is_finite() && proposed.is_finite(), "a suggestion needs finite coefficients");
+        Self { coefficient_of: coefficient_of.into(), current, proposed }
     }
 }
 
@@ -408,6 +470,45 @@ pub struct ModelDiagnostic {
     pub subject: Option<DiagnosticSubject>,
     /// Other rows, objectives or variables involved.
     pub related: Vec<RelatedSubject>,
+    /// A coefficient edit that resolves the finding, when there is one.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub suggestion: Option<Suggestion>,
+}
+
+/// Which findings a caller reports. The default keeps every finding.
+///
+/// One place for the rules the command line, the settings files and the TUI
+/// each apply to a [`ModelDiagnostics`]: a severity floor, a certainty, a
+/// category, and which codes are in scope.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiagnosticFilter {
+    /// Keep only findings at or above this severity.
+    pub min_severity: Option<IssueSeverity>,
+    /// Keep only findings of this certainty (`Some(Proven)` hides heuristics).
+    pub certainty: Option<Certainty>,
+    /// Keep only findings of this category.
+    pub category: Option<DiagnosticCategory>,
+    /// Keep only these codes; empty means every code not in `disabled`.
+    pub codes: Vec<DiagnosticCode>,
+    /// Codes hidden unless named in `codes`.
+    pub disabled: Vec<DiagnosticCode>,
+}
+
+impl DiagnosticFilter {
+    /// Whether findings of `code` are in scope. An explicit entry in `codes` overrides `disabled`.
+    #[must_use]
+    pub fn wants(&self, code: DiagnosticCode) -> bool {
+        if self.codes.is_empty() { !self.disabled.contains(&code) } else { self.codes.contains(&code) }
+    }
+
+    /// Whether `diagnostic` passes every part of the filter.
+    #[must_use]
+    pub fn keeps(&self, diagnostic: &ModelDiagnostic) -> bool {
+        self.min_severity.is_none_or(|min| diagnostic.severity >= min)
+            && self.certainty.is_none_or(|certainty| diagnostic.certainty == certainty)
+            && self.category.is_none_or(|category| diagnostic.category == category)
+            && self.wants(diagnostic.code)
+    }
 }
 
 impl Display for ModelDiagnostic {
@@ -478,6 +579,7 @@ impl Sink {
             explanation: explanation.map(str::to_owned),
             subject,
             related,
+            suggestion: None,
         });
     }
 }
@@ -502,14 +604,6 @@ pub(super) fn fmt_num(value: f64) -> String {
     }
     let text = format!("{value:.6}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
-const fn severity_rank(severity: IssueSeverity) -> u8 {
-    match severity {
-        IssueSeverity::Error => 0,
-        IssueSeverity::Warning => 1,
-        IssueSeverity::Info => 2,
-    }
 }
 
 /// Position of a subject in model order: objectives, constraints, variables.
@@ -591,7 +685,7 @@ impl LpProblem {
 
         items.sort_by_cached_key(|d| {
             let related: Vec<&str> = d.related.iter().map(|r| r.subject.name.as_str()).collect();
-            (severity_rank(d.severity), d.code, model_position(self, d.subject.as_ref()), related.join("\u{0}"))
+            (Reverse(d.severity), d.code, model_position(self, d.subject.as_ref()), related.join("\u{0}"))
         });
 
         // Cap each code.
@@ -620,6 +714,7 @@ impl LpProblem {
                     explanation: Some("Raise `max_per_code` to see every finding.".to_owned()),
                     subject: None,
                     related: Vec::new(),
+                    suggestion: None,
                 });
                 truncated.push((code, count));
             }
@@ -627,7 +722,7 @@ impl LpProblem {
         // The truncation notices sort like any other info diagnostic.
         kept.sort_by_cached_key(|d| {
             let related: Vec<&str> = d.related.iter().map(|r| r.subject.name.as_str()).collect();
-            (severity_rank(d.severity), d.code, model_position(self, d.subject.as_ref()), related.join("\u{0}"))
+            (Reverse(d.severity), d.code, model_position(self, d.subject.as_ref()), related.join("\u{0}"))
         });
 
         debug_assert!(
@@ -635,10 +730,7 @@ impl LpProblem {
             "invariant: every subject resolves in the problem"
         );
         debug_assert!(kept.iter().all(|d| d.severity == d.code.default_severity()), "invariant: severity matches the code");
-        debug_assert!(
-            kept.windows(2).all(|w| severity_rank(w[0].severity) <= severity_rank(w[1].severity)),
-            "invariant: output is sorted by severity"
-        );
+        debug_assert!(kept.windows(2).all(|w| w[0].severity >= w[1].severity), "invariant: output is sorted by severity");
 
         ModelDiagnostics { diagnostics: kept, truncated }
     }
@@ -689,9 +781,70 @@ mod tests {
             let config = DiagnosticsConfig { feasibility_tolerance: bad, ..DiagnosticsConfig::default() };
             assert!(config.validate().is_err());
         }
+        let mut config = DiagnosticsConfig::default();
+        config.thresholds.small_coefficient_threshold = config.thresholds.large_coefficient_threshold * 2.0;
+        assert!(config.validate().is_err(), "small above large");
         let config = DiagnosticsConfig { max_per_code: 0, ..DiagnosticsConfig::default() };
         assert!(config.validate().is_err());
         assert!(LpProblem::new().diagnostics_with_config(&config).is_err());
+    }
+
+    #[test]
+    fn mip_config_validation() {
+        for bad in [f64::NAN, f64::INFINITY, 0.5, -3.0] {
+            let config = DiagnosticsConfig { big_m_min_ratio: bad, ..DiagnosticsConfig::default() };
+            assert!(config.validate().is_err(), "big_m_min_ratio {bad}");
+        }
+        for bad in [f64::NAN, 0.0, 1.0, -1e-6, 2.0] {
+            let config = DiagnosticsConfig { integrality_tolerance: bad, ..DiagnosticsConfig::default() };
+            assert!(config.validate().is_err(), "integrality_tolerance {bad}");
+        }
+        let config = DiagnosticsConfig { propagation_rounds: MAX_PROPAGATION_ROUNDS + 1, ..DiagnosticsConfig::default() };
+        assert!(config.validate().is_err());
+        let config = DiagnosticsConfig { propagation_rounds: 0, big_m_min_ratio: 1.0, ..DiagnosticsConfig::default() };
+        assert!(config.validate().is_ok());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn mip_config_uses_camel_case_and_defaults() {
+        let config: DiagnosticsConfig =
+            serde_json::from_str(r#"{"bigMMinRatio": 5.0, "integralityTolerance": 1e-5, "propagationRounds": 7}"#).unwrap();
+        assert_eq!((config.big_m_min_ratio, config.integrality_tolerance, config.propagation_rounds), (5.0, 1e-5, 7));
+        let defaults: DiagnosticsConfig = serde_json::from_str("{}").unwrap();
+        assert_eq!(defaults, DiagnosticsConfig::default());
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn suggestion_serialises_in_camel_case_and_only_when_present() {
+        let problem = LpProblem::parse("Minimize\n obj: x\nSubject To\n c1: x >= 1\nEnd").unwrap();
+        let mut diagnostic = problem.diagnostics().diagnostics.into_iter().next().expect("one finding");
+        assert!(serde_json::to_value(&diagnostic).unwrap().get("suggestion").is_none());
+        diagnostic.suggestion = Some(Suggestion::new("u", -1000.0, -400.0));
+        let value = serde_json::to_value(&diagnostic).unwrap();
+        assert_eq!(value["suggestion"], serde_json::json!({"coefficientOf": "u", "current": -1000.0, "proposed": -400.0}));
+    }
+
+    #[test]
+    fn filter_applies_severity_certainty_and_code_scope() {
+        let problem = LpProblem::parse("Minimize\n obj: x\nSubject To\n c1: x >= 1\n c2: 0 y >= 0\nEnd").unwrap();
+        let all = problem.diagnostics().diagnostics;
+        assert!(all.len() > 1, "{all:?}");
+        let keep_all = DiagnosticFilter::default();
+        assert!(all.iter().all(|d| keep_all.keeps(d)));
+
+        let errors = DiagnosticFilter { min_severity: Some(IssueSeverity::Error), ..DiagnosticFilter::default() };
+        assert!(all.iter().all(|d| errors.keeps(d) == (d.severity == IssueSeverity::Error)));
+        let proven = DiagnosticFilter { certainty: Some(Certainty::Proven), ..DiagnosticFilter::default() };
+        assert!(all.iter().all(|d| proven.keeps(d) == (d.certainty == Certainty::Proven)));
+
+        let code = all[0].code;
+        let hidden = DiagnosticFilter { disabled: vec![code], ..DiagnosticFilter::default() };
+        assert!(!hidden.keeps(&all[0]));
+        // Naming a code explicitly overrides `disabled` and hides every other code.
+        let named = DiagnosticFilter { codes: vec![code], disabled: vec![code], ..DiagnosticFilter::default() };
+        assert!(all.iter().all(|d| named.keeps(d) == (d.code == code)));
     }
 
     #[test]
