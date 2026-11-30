@@ -69,6 +69,62 @@ describe('groupByCategory', () => {
   });
 });
 
+describe('groupByCategory with a MIP structure', () => {
+  const structure = {
+    binaryVariables: 6,
+    integerVariables: 2,
+    rows: [
+      { class: 'variable upper bound', count: 6 },
+      { class: 'big-M', count: 1 },
+    ],
+  };
+
+  it('puts the census first in the Performance group without counting it as a finding', () => {
+    const tree = groupByCategory([d('big-m-loose', 'performance', 3, 4), d('duplicate-row', 'structural', 2, 9)], structure);
+    const performance = tree.find((n) => n.label === 'Performance');
+    assert.ok(performance);
+    assert.equal(performance.description, '1');
+    assert.deepEqual(
+      performance.children.map((c) => [c.kind, c.label]),
+      [
+        ['structure', 'MIP structure'],
+        ['code', 'big-m-loose'],
+      ],
+    );
+    const census = performance.children[0];
+    assert.equal(census.description, '6 binary, 2 integer');
+    assert.deepEqual(
+      census.children.map((c) => [c.label, c.description]),
+      [
+        ['variable upper bound', '6'],
+        ['big-M', '1'],
+      ],
+    );
+  });
+
+  it('shows the Performance group for a clean MIP and not at all for an LP', () => {
+    const clean = groupByCategory([], structure);
+    assert.deepEqual(
+      clean.map((n) => [n.label, n.description]),
+      [['Performance', '0']],
+    );
+    assert.deepEqual(groupByCategory([]), []);
+  });
+
+  it('keeps node ids unique', () => {
+    const ids = new Set<string>();
+    const walk = (nodes: readonly { id: string; children: readonly unknown[] }[]): void => {
+      for (const n of nodes) {
+        assert.ok(!ids.has(n.id), `duplicate id ${n.id}`);
+        ids.add(n.id);
+        walk(n.children as never);
+      }
+    };
+    walk(groupByCategory([d('big-m-loose', 'performance', 3, 4)], structure));
+    assert.equal(ids.size, 1 + 1 + 2 + 1 + 1);
+  });
+});
+
 describe('readDiagnosticData', () => {
   it('reads category and certainty', () => {
     assert.deepEqual(readDiagnosticData({ category: 'solver', certainty: 'proven' }), { category: 'solver', certainty: 'proven' });
