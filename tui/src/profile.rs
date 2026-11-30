@@ -21,8 +21,19 @@
 //! sweep happens on the analysis worker thread, so the UI stays responsive
 //! either way.
 //!
-//! Later presets are capped by a time limit derived from the baseline solve, so
+//! The baseline is capped too, by [`BASELINE_LIMIT`]: a MIP that does not
+//! finish would otherwise hold the whole sweep open, and no later preset could
+//! be budgeted. A baseline that hits the cap is reported as such and is not an
+//! objective the other rows are compared against. Later presets are capped by
+//! a time limit derived from the baseline solve, never above the same cap, so
 //! one pathological configuration cannot hold the sweep open indefinitely.
+//!
+//! The presets are the same for a MIP as for an LP. The simplex and interior
+//! point rows only change the root relaxation, so on a MIP they are a weak
+//! signal; MIP-specific rows (heuristic effort, symmetry detection) would need
+//! the preset list to depend on the model, which the pane's fixed column and
+//! its snapshots do not yet allow. The solver probe (`lp-highs probe`) is the
+//! tool for a MIP that is slow.
 
 use std::time::{Duration, Instant};
 
@@ -40,6 +51,9 @@ const OBJECTIVE_TOLERANCE: f64 = 1e-6;
 /// Floor for the per-preset time budget: below this, a model that simply solves
 /// quickly would have its later presets cut off by rounding.
 const MIN_BUDGET: Duration = Duration::from_secs(10);
+
+/// The longest the baseline, and so every other preset, may run.
+const BASELINE_LIMIT: Duration = Duration::from_secs(300);
 
 /// How many times the baseline's own time each later preset is allowed. A
 /// preset an order of magnitude slower than the default has made its point.
@@ -139,7 +153,7 @@ fn measure(
     problem: &LpProblem,
     preset: &Preset,
     budget: Option<Duration>,
-    baseline: Option<f64>,
+    reference: Option<f64>,
 ) -> Result<(Measurement, Option<PresolveStats>), String> {
     let started = Instant::now();
 
@@ -169,7 +183,9 @@ fn measure(
         solve_time: result.solve_time,
         total_time: started.elapsed(),
         iterations: parse_telemetry(&result.solver_log).iterations,
-        differs: objective_differs(baseline, result.objective_value),
+        // `None` means there is nothing to compare against: the baseline row itself,
+        // or a baseline that did not reach the optimum.
+        differs: reference.is_some_and(|baseline| objective_differs(Some(baseline), result.objective_value)),
     };
     Ok((measurement, stats))
 }
@@ -182,6 +198,15 @@ fn measure(
 /// A preset that fails on its own is recorded as a failed row, so one bad
 /// configuration does not lose the rest of the sweep.
 pub fn run_profile(problem: &LpProblem) -> Result<Profile, String> {
+    run_profile_capped(problem, BASELINE_LIMIT)
+}
+
+/// [`run_profile`] with `cap` as the longest any preset may run.
+///
+/// # Errors
+///
+/// As [`run_profile`].
+fn run_profile_capped(problem: &LpProblem, cap: Duration) -> Result<Profile, String> {
     if problem.variables.is_empty() {
         return Err("the model has no variables".to_owned());
     }
@@ -191,15 +216,19 @@ pub fn run_profile(problem: &LpProblem) -> Result<Profile, String> {
     let mut runs: Vec<Run> = Vec::with_capacity(PRESETS.len());
     let mut rewrite: Option<PresolveStats> = None;
 
-    // The baseline runs uncapped: it is the measurement every budget derives from.
-    let mut baseline_run = measure(problem, &PRESETS[0], None, None);
-    let baseline = baseline_run.as_ref().ok().and_then(|(m, _)| m.objective);
+    // The baseline is the measurement every budget derives from, so it gets the
+    // cap itself rather than a budget of its own.
+    let mut baseline_run = measure(problem, &PRESETS[0], Some(cap), None);
+    // A baseline that stopped early holds an incumbent, not the optimum: it is
+    // not something the other rows can be said to disagree with.
+    let baseline = baseline_run.as_ref().ok().filter(|(m, _)| m.status == "Optimal").and_then(|(m, _)| m.objective);
     // It is measured before its own objective is known, and it is the thing
     // every other row is compared against, so it cannot disagree with itself.
     if let Ok((measurement, _)) = &mut baseline_run {
         measurement.differs = false;
     }
-    let budget = baseline_run.as_ref().ok().map_or(MIN_BUDGET, |(m, _)| (m.total_time * BUDGET_FACTOR).max(MIN_BUDGET));
+    let budget = baseline_run.as_ref().ok().map_or(MIN_BUDGET, |(m, _)| (m.total_time * BUDGET_FACTOR).max(MIN_BUDGET)).min(cap);
+    debug_assert!(budget <= cap, "no preset may be budgeted beyond the cap");
     runs.push(Run { label: PRESETS[0].label, outcome: baseline_run.map(|(m, _)| m) });
 
     for preset in &PRESETS[1..] {
@@ -329,6 +358,22 @@ mod tests {
         assert!(objective_differs(Some(1.0), None));
         assert!(objective_differs(None, Some(1.0)));
         assert!(!objective_differs(None, None), "two presets that both failed have not disagreed");
+    }
+
+    #[test]
+    fn a_baseline_that_hits_the_cap_is_reported_and_not_compared_against() {
+        // A zero cap stops every solve at once: the baseline is capped, so it ends
+        // instead of running unbounded, and no row is said to disagree with a
+        // baseline that never reached the optimum.
+        let problem = parse("Maximize\n obj: x + y\nSubject To\n c1: 2 x + 3 y <= 12\nGenerals\n x y\nEnd");
+        let profile = run_profile_capped(&problem, Duration::ZERO).expect("a capped sweep still reports");
+
+        let baseline = profile.runs[0].outcome.as_ref().expect("the baseline ran");
+        assert_eq!(baseline.status, "ReachedTimeLimit", "the cap reached the baseline");
+        assert_eq!(profile.baseline, None, "an unfinished baseline is not a reference objective");
+        assert!(profile.runs.iter().all(|run| run.outcome.as_ref().is_ok_and(|m| !m.differs)), "{:?}", profile.runs);
+        assert_eq!(profile.budget, Duration::ZERO, "later presets are budgeted no higher than the cap");
+        assert_eq!(profile.fastest, None, "nothing stopped early is a win");
     }
 
     #[test]
