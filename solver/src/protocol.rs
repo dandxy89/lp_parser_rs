@@ -273,6 +273,125 @@ pub struct SolveOutcome {
     pub log: Option<String>,
 }
 
+/// A summary of what `HiGHS`'s presolve removed (names are not carried).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresolveSummary {
+    pub rows_before: usize,
+    pub rows_after: usize,
+    pub cols_before: usize,
+    pub cols_after: usize,
+    pub nnz_after: usize,
+    /// Presolve proved the model infeasible without solving it.
+    pub infeasible: bool,
+}
+
+/// Integer columns of one name family (`x1`, `x2`, ... -> `x`) at the root.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FractionalFamily {
+    /// The shared name with trailing digits and index separators stripped.
+    pub family: String,
+    /// Columns of the family that are fractional in the LP relaxation.
+    pub fractional: usize,
+    /// Integer and binary columns in the family.
+    pub total: usize,
+}
+
+/// Branch-and-bound run past the root, when the request allowed nodes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeSearch {
+    pub max_nodes: u32,
+    pub status: String,
+    pub nodes: i64,
+    pub dual_bound: Option<f64>,
+    pub incumbent: Option<f64>,
+}
+
+/// Figures read from the solver; each is a measurement, not a judgement.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeMeasured {
+    /// `None` when `HiGHS` declined to presolve the model.
+    pub presolve: Option<PresolveSummary>,
+    /// Debug name of the LP relaxation's model status.
+    pub relaxation_status: String,
+    /// The LP relaxation's objective: the root bound before any cut.
+    pub root_bound: Option<f64>,
+    /// Debug name of the root MIP solve's model status.
+    pub root_status: String,
+    /// `HiGHS`'s dual bound once the root's cuts are in.
+    pub bound_after_cuts: Option<f64>,
+    /// Objective of the best solution the root heuristics found.
+    pub incumbent: Option<f64>,
+    /// `|incumbent - bound_after_cuts| / max(|incumbent|, |bound|, 1e-9)`.
+    pub gap_after_cuts: Option<f64>,
+    /// Nodes the root solve processed.
+    pub root_nodes: i64,
+    /// Integer and binary columns.
+    pub integer_columns: usize,
+    /// Of those, the ones fractional in the LP relaxation.
+    pub fractional_columns: usize,
+    /// Families with fractional columns, most fractional first.
+    pub fractional_families: Vec<FractionalFamily>,
+    /// Set when `fractional_families` was cut short.
+    pub families_truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<ProbeSearch>,
+}
+
+/// What a verdict says is wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VerdictCode {
+    /// A large gap after cuts: look for loose big-M coefficients.
+    WeakBound,
+    /// The root heuristics found no feasible solution.
+    NoIncumbent,
+    /// Many nodes without the bound moving: look for symmetry.
+    Symmetry,
+}
+
+/// How sure a statement is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Certainty {
+    /// A rule of thumb over measured figures; not a proof.
+    Heuristic,
+}
+
+/// A suspected cause, derived from the measured figures by a rule of thumb.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbeVerdict {
+    pub code: VerdictCode,
+    pub certainty: Certainty,
+    pub message: String,
+}
+
+/// Stage timings of a probe in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeTimings {
+    pub build_ms: u64,
+    pub presolve_ms: u64,
+    pub relaxation_ms: u64,
+    pub root_ms: u64,
+    pub search_ms: u64,
+}
+
+/// The result of a root probe.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProbeOutcome {
+    pub solver: SolverId,
+    pub measured: ProbeMeasured,
+    /// Heuristic readings of `measured`, strongest first.
+    pub verdicts: Vec<ProbeVerdict>,
+    pub timings: ProbeTimings,
+    /// Things the figures leave out (skipped SOS sets, a presolve refusal).
+    pub notes: Vec<String>,
+}
+
 /// Failure classes of a response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

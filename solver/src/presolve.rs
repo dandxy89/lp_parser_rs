@@ -23,11 +23,12 @@
 
 use std::collections::HashSet;
 use std::ffi::{CString, c_char, c_void};
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use lp_parser_rs::problem::LpProblem;
 
-use crate::solve::{build_highs_model, pass_model};
+use crate::solve::{BuiltModel, build_highs_model, pass_model, register_cancel};
 
 /// Size of the buffer `HiGHS` writes a name into — `kHighsMaximumStringLength`.
 /// `HiGHS` `strcpy`s the stored name into it with no length check, so every name
@@ -74,6 +75,15 @@ impl HighsPresolveReport {
     }
 }
 
+/// Limits on one presolve. The default is none, as for the TUI's report.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PresolveLimits<'a> {
+    /// Wall-clock limit in seconds; a presolve that hits it is an error.
+    pub time_limit: Option<f64>,
+    /// Interrupts a running presolve when set.
+    pub cancel: Option<&'a AtomicBool>,
+}
+
 /// Run `HiGHS`'s presolve on `problem` and report what it removed.
 ///
 /// # Errors
@@ -85,16 +95,42 @@ pub fn highs_presolve(problem: &LpProblem) -> Result<HighsPresolveReport, String
     if problem.variables.is_empty() {
         return Err("the model has no variables".to_owned());
     }
-
     let started = Instant::now();
     let built = build_highs_model(problem)?;
-    let (cols_before, rows_before) = (built.variable_names.len(), built.row_constraint_names.len());
-    let skipped_sos = built.skipped_sos;
-    let (variable_names, row_names) = (built.variable_names, built.row_constraint_names);
+    let mut report = presolve_built(&built, &PresolveLimits::default())?;
+    // The report's time includes building the model, as it always has.
+    report.duration = started.elapsed();
+    Ok(report)
+}
 
-    let mut model = pass_model(built.row_problem, built.sense)?;
+/// [`highs_presolve`] on a model that is already built, under `limits`.
+///
+/// The caller keeps `built`: the row problem is copied, so the same build can
+/// serve a presolve and the solves after it. The report's duration covers the
+/// presolve alone.
+///
+/// # Errors
+///
+/// As [`highs_presolve`], and when the presolve hits the time limit or is
+/// cancelled.
+pub fn presolve_built(built: &BuiltModel, limits: &PresolveLimits<'_>) -> Result<HighsPresolveReport, String> {
+    let started = Instant::now();
+    let (cols_before, rows_before) = (built.variable_names.len(), built.row_constraint_names.len());
+    if cols_before == 0 {
+        return Err("the model has no variables".to_owned());
+    }
+    let (variable_names, row_names) = (&built.variable_names, &built.row_constraint_names);
+
+    let mut model = pass_model(built.row_problem.clone(), built.sense)?;
     // The presolve log would otherwise land in the terminal underneath the TUI.
     model.make_quiet();
+    if let Some(limit) = limits.time_limit {
+        debug_assert!(limit.is_finite() && limit >= 0.0, "the time limit was validated at the protocol boundary");
+        model.try_set_option("time_limit", limit).map_err(|status| format!("HiGHS rejected the presolve time limit ({status:?})"))?;
+    }
+    if let Some(cancel) = limits.cancel {
+        register_cancel(&mut model, cancel)?;
+    }
     let highs = model.as_mut_ptr();
 
     // Short synthetic names, not ours: HiGHS copies a presolved name into a
@@ -111,6 +147,14 @@ pub fn highs_presolve(problem: &LpProblem) -> Result<HighsPresolveReport, String
     let status = unsafe { highs_sys::Highs_presolve(highs) };
     if status == highs_sys::kHighsStatusError {
         return Err("HiGHS declined to presolve this model (infinite costs, semi-continuous columns or a quadratic objective)".to_owned());
+    }
+    // SAFETY: same live pointer; this only reads the model status.
+    let stopped = unsafe { highs_sys::Highs_getModelStatus(highs) };
+    if stopped == highs_sys::kHighsModelStatusTimeLimit {
+        return Err("presolve reached its time limit".to_owned());
+    }
+    if stopped == highs_sys::kHighsModelStatusInterrupt {
+        return Err("presolve was interrupted".to_owned());
     }
 
     // SAFETY: same live pointer; each call only reads a count.
@@ -135,7 +179,7 @@ pub fn highs_presolve(problem: &LpProblem) -> Result<HighsPresolveReport, String
     let (removed_rows, removed_cols) = if infeasible {
         (Vec::new(), Vec::new())
     } else {
-        (removed(&row_names, &surviving(highs, rows_after, Kind::Row)), removed(&variable_names, &surviving(highs, cols_after, Kind::Col)))
+        (removed(row_names, &surviving(highs, rows_after, Kind::Row)), removed(variable_names, &surviving(highs, cols_after, Kind::Col)))
     };
 
     Ok(HighsPresolveReport {
@@ -147,7 +191,7 @@ pub fn highs_presolve(problem: &LpProblem) -> Result<HighsPresolveReport, String
         removed_rows,
         removed_cols,
         infeasible,
-        skipped_sos,
+        skipped_sos: built.skipped_sos,
         duration: started.elapsed(),
     })
 }
