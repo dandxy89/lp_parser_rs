@@ -9,3 +9,4 @@ expression: text
 [INFO] objective-only-variable: Variable 'x4' appears only in the objective, so it will sit at its lower bound 0
 [INFO] objective-only-variable: Variable 'x5' appears only in the objective, so it will sit at its lower bound 0
 [INFO] objective-only-variable: Variable 'x6' appears only in the objective, so it will sit at its lower bound 0
+[INFO] mip-structure-summary: MIP structure: 7 binary and 0 general integer variables; 0 rows (none)

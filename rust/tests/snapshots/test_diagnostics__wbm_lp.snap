@@ -294,3 +294,4 @@ expression: text
 [WARNING] duplicate-row: Constraint '_C97' duplicates constraint '_C101'
 [WARNING] duplicate-row: Constraint '_C98' duplicates constraint '_C144'
 [WARNING] duplicate-row: Constraint '_C99' duplicates constraint '_C101'
+[INFO] mip-structure-summary: MIP structure: 161 binary and 0 general integer variables; 322 rows (161 set packing, 161 knapsack)

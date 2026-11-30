@@ -34,7 +34,7 @@ use std::cmp::Reverse;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::str::FromStr;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{AnalysisConfig, IssueSeverity};
 use crate::error::{EntityKind, LpParseError, LpResult};
@@ -61,7 +61,8 @@ pub struct DiagnosticsConfig {
     pub equality_tolerance: f64,
     /// |rhs| / max |a| in a row above which `rhs-coefficient-ratio` fires (default 1e9).
     pub rhs_coefficient_ratio_threshold: f64,
-    /// Diagnostics kept per code before `diagnostics-truncated` is emitted (default 1000).
+    /// Diagnostics kept per code before `diagnostics-truncated` is emitted (default 1000). Codes that
+    /// report generated name families keep up to this many more, one per family.
     pub max_per_code: usize,
     /// Smallest ratio of a big-M coefficient to its tightest valid value that `big-m-loose` reports (default 2).
     pub big_m_min_ratio: f64,
@@ -335,6 +336,22 @@ macro_rules! diagnostic_codes {
                 match self { $(Self::$variant => Certainty::$cert),+ }
             }
 
+            /// Whether the code reports on many rows of one generated family
+            /// (`cap_1` ... `cap_500`), so truncation must keep one per family.
+            #[must_use]
+            pub const fn rolls_up(self) -> bool {
+                matches!(
+                    self,
+                    Self::BigMLoose
+                        | Self::BigMUnbounded
+                        | Self::BigMIntegralityLeak
+                        | Self::WeakAggregatedLink
+                        | Self::BinaryFixedByPropagation
+                        | Self::RowRedundantAfterPropagation
+                        | Self::WideIntegerDomain
+                )
+            }
+
             /// Severity reported for the code.
             #[must_use]
             pub const fn default_severity(self) -> IssueSeverity {
@@ -427,6 +444,22 @@ diagnostic_codes! {
     SosDuplicateWeights => ("sos-duplicate-weights", Warning, Proven, Structural),
     /// An SOS that is always satisfied.
     SosTrivial => ("sos-trivial", Info, Proven, Structural),
+    /// The mix of integer variables and row classes in a MIP.
+    MipStructureSummary => ("mip-structure-summary", Info, Proven, Performance),
+    /// A big-M coefficient larger than the variable bounds need.
+    BigMLoose => ("big-m-loose", Info, Proven, Performance),
+    /// A big-M row whose other terms have no finite bound, so M cannot be checked.
+    BigMUnbounded => ("big-m-unbounded", Warning, Proven, Performance),
+    /// A big-M coefficient so large the integrality tolerance lets the row leak.
+    BigMIntegralityLeak => ("big-m-integrality-leak", Warning, Heuristic, Performance),
+    /// One aggregated link from several variables to a binary.
+    WeakAggregatedLink => ("weak-aggregated-link", Info, Heuristic, Performance),
+    /// A binary that bound propagation fixes to one value.
+    BinaryFixedByPropagation => ("binary-fixed-by-propagation", Info, Proven, Performance),
+    /// A row the other rows and bounds make redundant once propagated.
+    RowRedundantAfterPropagation => ("row-redundant-after-propagation", Info, Proven, Performance),
+    /// A general integer variable with a huge or unbounded domain.
+    WideIntegerDomain => ("wide-integer-domain", Info, Heuristic, Performance),
     /// A code hit the per-code cap.
     DiagnosticsTruncated => ("diagnostics-truncated", Info, Proven, Performance),
 }
@@ -582,6 +615,26 @@ impl Sink {
             suggestion: None,
         });
     }
+
+    /// Attach a suggestion to the finding pushed last.
+    pub(super) fn suggest(&mut self, suggestion: Suggestion) {
+        let last = self.items.last_mut();
+        debug_assert!(last.is_some(), "suggest follows a push");
+        if let Some(last) = last {
+            last.suggestion = Some(suggestion);
+        }
+    }
+}
+
+/// The generated family a name belongs to: the name without its trailing digits
+/// and index separators (`cap_12`, `cap[3]` and `cap(3,4)` are in families `cap`,
+/// `cap` and `cap`; `cap(a,3)` is in `cap(a`). Falls back to the whole name when
+/// nothing is left.
+#[must_use]
+pub fn name_family(name: &str) -> &str {
+    let family =
+        name.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '_' | '.' | ',' | ':' | '#' | '[' | ']' | '(' | ')' | '-'));
+    if family.is_empty() { name } else { family }
 }
 
 /// Format a number for a message: short, no float noise.
@@ -670,6 +723,7 @@ impl LpProblem {
         let mut sink = Sink::default();
         super::domains::run(&ctx, &mut sink);
         super::rows::run(&ctx, &mut sink);
+        super::mip::run(&ctx, &mut sink);
 
         // One finding per (code, subject): a coefficient repeated in a row would
         // otherwise be reported twice.
@@ -688,30 +742,52 @@ impl LpProblem {
             (Reverse(d.severity), d.code, model_position(self, d.subject.as_ref()), related.join("\u{0}"))
         });
 
-        // Cap each code.
+        // Cap each code. A family of generated names (`cap_1` ... `cap_500`) keeps
+        // its first finding even past the cap, so a long family cannot hide a later
+        // one; those extras are capped at `max_per_code` too, so the most kept per code
+        // is twice the cap.
         let mut counts: Vec<usize> = vec![0; DiagnosticCode::ALL.len()];
+        let mut extras: Vec<usize> = vec![0; DiagnosticCode::ALL.len()];
         let mut dropped: Vec<usize> = vec![0; DiagnosticCode::ALL.len()];
+        let mut dropped_families: Vec<FxHashMap<String, usize>> = vec![FxHashMap::default(); DiagnosticCode::ALL.len()];
+        let mut family_seen: FxHashSet<(DiagnosticCode, String)> = FxHashSet::default();
         let mut kept = Vec::with_capacity(items.len());
         for item in items {
             let slot = item.code as usize;
+            let family = item.code.rolls_up().then(|| item.subject.as_ref().map(|s| name_family(&s.name).to_owned())).flatten();
+            let first_of_family = family.as_ref().is_some_and(|f| family_seen.insert((item.code, f.clone())));
             if counts[slot] < config.max_per_code {
                 counts[slot] += 1;
                 kept.push(item);
+            } else if first_of_family && extras[slot] < config.max_per_code {
+                extras[slot] += 1;
+                kept.push(item);
             } else {
                 dropped[slot] += 1;
+                if let Some(family) = family {
+                    *dropped_families[slot].entry(family).or_insert(0) += 1;
+                }
             }
         }
         let mut truncated = Vec::new();
         for (slot, &count) in dropped.iter().enumerate() {
             if count > 0 {
                 let code = DiagnosticCode::ALL[slot];
+                let mut families: Vec<(&String, &usize)> = dropped_families[slot].iter().collect();
+                families.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+                let by_family = if families.is_empty() {
+                    String::new()
+                } else {
+                    let listed: Vec<String> = families.iter().take(5).map(|(family, n)| format!("{family}* x{n}")).collect();
+                    format!(" Dropped by name family: {}.", listed.join(", "))
+                };
                 kept.push(ModelDiagnostic {
                     code: DiagnosticCode::DiagnosticsTruncated,
                     severity: DiagnosticCode::DiagnosticsTruncated.default_severity(),
                     category: DiagnosticCode::DiagnosticsTruncated.category(),
                     certainty: DiagnosticCode::DiagnosticsTruncated.certainty(),
                     message: format!("{count} further '{code}' diagnostics were dropped after the first {}", config.max_per_code),
-                    explanation: Some("Raise `max_per_code` to see every finding.".to_owned()),
+                    explanation: Some(format!("Raise `max_per_code` to see every finding.{by_family}")),
                     subject: None,
                     related: Vec::new(),
                     suggestion: None,
@@ -752,7 +828,7 @@ mod tests {
             assert_eq!(text.parse::<DiagnosticCode>().unwrap(), code);
             assert_eq!(code.to_string(), text);
         }
-        assert_eq!(DiagnosticCode::ALL.len(), 42);
+        assert_eq!(DiagnosticCode::ALL.len(), 50);
         assert!("nope".parse::<DiagnosticCode>().is_err());
     }
 

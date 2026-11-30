@@ -4,3 +4,5 @@ expression: text
 ---
 [INFO] unused-variable: Variable 'z' is declared but appears in no objective or constraint
 [INFO] unused-variable: Variable 'a' is declared but appears in no objective or constraint
+[INFO] mip-structure-summary: MIP structure: 4 binary and 0 general integer variables; 1 row (1 other)
+[INFO] binary-fixed-by-propagation: Binary variable 'y' is fixed to 1 by the constraints

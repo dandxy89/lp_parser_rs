@@ -285,14 +285,24 @@ pub fn row_activity(terms: &[(NameId, f64)], mut bounds_of: impl FnMut(NameId) -
 /// One-term rows are left to the caller (they are plain bounds).
 #[must_use]
 pub fn implied_bounds(problem: &LpProblem, domains: &Domains) -> Vec<BoundUpdate> {
+    implied_bounds_skipping(problem, domains, &[])
+}
+
+/// [`implied_bounds`] ignoring the `skip` rows, so a row's own consequences cannot be
+/// used to justify it.
+#[must_use]
+pub fn implied_bounds_skipping(problem: &LpProblem, domains: &Domains, skip: &[NameId]) -> Vec<BoundUpdate> {
     debug_assert_eq!(domains.len(), problem.variables.len(), "domains must come from this problem");
     let mut updates = Vec::new();
     let semi = |var: NameId| problem.variables.get(&var).is_some_and(|v| v.kind.is_semi());
 
-    for constraint in problem.constraints.values() {
+    for (id, constraint) in &problem.constraints {
         let Constraint::Standard { coefficients, operator, rhs, .. } = constraint else {
             continue;
         };
+        if skip.contains(id) {
+            continue;
+        }
         let terms = row_terms(problem, coefficients);
         if terms.len() < 2 {
             continue;
@@ -377,12 +387,18 @@ pub struct Propagated {
 /// valid (not necessarily tightest) box for every feasible point.
 #[must_use]
 pub fn propagate(problem: &LpProblem, rounds: usize) -> Propagated {
+    propagate_skipping(problem, rounds, &[])
+}
+
+/// [`propagate`] ignoring the `skip` rows.
+#[must_use]
+pub fn propagate_skipping(problem: &LpProblem, rounds: usize, skip: &[NameId]) -> Propagated {
     let mut domains = Domains::from_problem(problem);
     let mut done = 0;
     let integer: Vec<bool> = problem.variables.values().map(|v| v.kind.is_integer()).collect();
     for _ in 0..rounds {
         let mut changed = false;
-        for (var, lower, upper) in implied_bounds(problem, &domains) {
+        for (var, lower, upper) in implied_bounds_skipping(problem, &domains, skip) {
             let Some(index) = problem.variables.get_index_of(&var) else {
                 continue;
             };

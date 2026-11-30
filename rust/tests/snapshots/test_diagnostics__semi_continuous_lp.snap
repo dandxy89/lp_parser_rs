@@ -10,3 +10,4 @@ expression: text
 [INFO] unused-variable: Variable 'x1' is declared but appears in no objective or constraint
 [INFO] unused-variable: Variable 'x2' is declared but appears in no objective or constraint
 [INFO] unused-variable: Variable 'x3' is declared but appears in no objective or constraint
+[INFO] mip-structure-summary: MIP structure: 0 binary and 2 general integer variables; 2 rows (2 precedence)

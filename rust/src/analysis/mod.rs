@@ -48,6 +48,7 @@ use std::str::FromStr;
 
 mod diagnostics;
 mod domains;
+mod mip;
 // Public for the TUI presolve; not part of the supported API.
 #[doc(hidden)]
 pub mod propagate;
@@ -55,7 +56,7 @@ mod rows;
 
 pub use diagnostics::{
     Certainty, DiagnosticCategory, DiagnosticCode, DiagnosticFilter, DiagnosticSubject, DiagnosticsConfig, MAX_PROPAGATION_ROUNDS,
-    ModelDiagnostic, ModelDiagnostics, RelatedSubject, SubjectSite, Suggestion,
+    ModelDiagnostic, ModelDiagnostics, RelatedSubject, SubjectSite, Suggestion, name_family,
 };
 
 use crate::error::{EntityKind, LpParseError};
