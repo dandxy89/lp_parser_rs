@@ -58,6 +58,7 @@ pub use diagnostics::{
     Certainty, DiagnosticCategory, DiagnosticCode, DiagnosticFilter, DiagnosticSubject, DiagnosticsConfig, MAX_PROPAGATION_ROUNDS,
     ModelDiagnostic, ModelDiagnostics, RelatedSubject, SubjectSite, Suggestion, name_family,
 };
+pub use mip::{MipStructure, RowCount};
 
 use crate::error::{EntityKind, LpParseError};
 use crate::interner::NameId;

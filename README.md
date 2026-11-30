@@ -97,6 +97,8 @@ for finding in report.diagnostics.iter().filter(|d| d.severity == IssueSeverity:
 }
 ```
 
+Models with integer variables also get static MIP findings (category `performance`): `mip-structure-summary` (a census of row classes, also available as `LpProblem::mip_structure`), `big-m-loose`, `big-m-unbounded`, `big-m-integrality-leak`, `weak-aggregated-link`, `binary-fixed-by-propagation`, `row-redundant-after-propagation` and `wide-integer-domain`. They rest on a few rounds of bound propagation (`analysis::propagate`, also used by the TUI presolve), tuned by `big_m_min_ratio`, `integrality_tolerance` and `propagation_rounds`. A finding that names a coefficient edit, such as the tighter M for `big-m-loose`, carries it as `suggestion { coefficient_of, current, proposed }`. `big-m-integrality-leak`, `weak-aggregated-link` and `wide-integer-domain` are heuristic (a rule of thumb, not a proof); the others are proven. When `max_per_code` truncates a code, the first finding of each generated name family (`cap_1` ... `cap_500`) is still kept, for up to `max_per_code` further findings.
+
 ## Command-Line Interface (`lp_parser`)
 
 ### Install

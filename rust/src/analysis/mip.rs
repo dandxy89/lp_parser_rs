@@ -17,11 +17,25 @@
 
 use rustc_hash::FxHashMap;
 
-use super::diagnostics::{Ctx, DiagnosticCode, DiagnosticSubject, RelatedSubject, Sink, SubjectSite, Suggestion, fmt_num};
+use super::diagnostics::{
+    Ctx, DiagnosticCode, DiagnosticSubject, DiagnosticsConfig, RelatedSubject, Sink, SubjectSite, Suggestion, fmt_num,
+};
 use super::domains::activity_domain;
 use super::propagate::{self, Domains, bounded_above, bounded_below, row_terms};
+use crate::error::LpResult;
 use crate::interner::NameId;
 use crate::model::{ComparisonOp, Constraint, ConstraintClass, Variable, VariableKind};
+use crate::problem::LpProblem;
+
+/// Round `value` (positive, finite) up to 12 significant digits, so a suggested
+/// coefficient carries no float noise and is never below the proven minimum.
+fn round_up(value: f64) -> f64 {
+    debug_assert!(value.is_finite() && value > 0.0, "only positive finite magnitudes are rounded");
+    let digits = value.log10().floor();
+    let scale = 10_f64.powf(11.0 - digits);
+    let rounded = (value * scale).ceil() / scale;
+    if rounded.is_finite() { rounded } else { value }
+}
 
 /// General integer domains wider than this are reported.
 const WIDE_INTEGER_RANGE: f64 = 1e4;
@@ -223,7 +237,6 @@ pub(super) fn run(ctx: &Ctx<'_>, sink: &mut Sink) {
     let domains = if propagated.infeasible.is_some() { Domains::from_problem(problem) } else { propagated.domains };
     let declared = Domains::from_problem(problem);
 
-    let mut census = [0_usize; RowClass::ALL.len()];
     let mut statement_rows: FxHashMap<usize, usize> = FxHashMap::default();
     for constraint in problem.constraints.values() {
         if matches!(constraint, Constraint::Standard { .. })
@@ -247,9 +260,6 @@ pub(super) fn run(ctx: &Ctx<'_>, sink: &mut Sink) {
             continue;
         }
         let name = ctx.name(*id);
-
-        let class = classify(ctx, &terms, *operator, *rhs, config.big_m_min_ratio);
-        census[class as usize] += 1;
 
         if let Some(row) = le_form(&terms, *operator, *rhs) {
             if let Some(switch) = find_switch(ctx, &row) {
@@ -285,7 +295,9 @@ pub(super) fn run(ctx: &Ctx<'_>, sink: &mut Sink) {
 
     report_redundant_rows(ctx, sink, &redundancy_candidates);
     report_domains(ctx, sink, &domains, &declared);
-    report_summary(ctx, sink, &census);
+    if let Some(structure) = structure(ctx) {
+        report_summary(sink, &structure);
+    }
 }
 
 /// Maximum activity of a `<=` row over `domains`, or `None` when unbounded.
@@ -351,7 +363,7 @@ fn check_switch(ctx: &Ctx<'_>, sink: &mut Sink, domains: &Domains, name: &str, r
                     );
                     // Only a switch that relaxes the row at 1 can be tightened without touching the right-hand side.
                     if switch.m < 0.0 {
-                        sink.suggest(Suggestion::new(binary, row.sign * switch.m, row.sign * (switch.m + slack)));
+                        sink.suggest(Suggestion::new(binary, row.sign * switch.m, -row.sign * round_up(tight)));
                     }
                 }
             }
@@ -376,7 +388,7 @@ fn check_switch(ctx: &Ctx<'_>, sink: &mut Sink, domains: &Domains, name: &str, r
                     related.clone(),
                 );
                 if switch.m < 0.0 && slack > 0.0 && tight > 0.0 {
-                    sink.suggest(Suggestion::new(binary, row.sign * switch.m, row.sign * (switch.m + slack)));
+                    sink.suggest(Suggestion::new(binary, row.sign * switch.m, -row.sign * round_up(tight)));
                 }
             }
             // sum x_i <= M z with several bounded x_i: x_i <= u_i z is a stronger link.
@@ -471,27 +483,100 @@ fn report_domains(ctx: &Ctx<'_>, sink: &mut Sink, domains: &Domains, declared: &
     }
 }
 
-/// The problem-wide census.
-fn report_summary(ctx: &Ctx<'_>, sink: &mut Sink, census: &[usize; RowClass::ALL.len()]) {
-    let mut binaries = 0_usize;
-    let mut integers = 0_usize;
-    for variable in ctx.problem.variables.values() {
+/// How many rows of one class a model has.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RowCount {
+    /// Class name: `set packing`, `set partitioning`, `set covering`, `variable upper bound`, `big-M`,
+    /// `knapsack`, `precedence` or `other`.
+    pub class: &'static str,
+    /// Rows of the class.
+    pub count: usize,
+}
+
+/// The mix of integer variables and row classes of a mixed-integer model.
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct MipStructure {
+    /// Variables that are 0/1: binary, or integer bounded to exactly [0, 1].
+    pub binary_variables: usize,
+    /// Other integer and general variables.
+    pub integer_variables: usize,
+    /// Ordinary standard rows by class, omitting classes with no rows.
+    pub rows: Vec<RowCount>,
+}
+
+impl MipStructure {
+    /// Total ordinary rows counted.
+    #[must_use]
+    pub fn row_count(&self) -> usize {
+        self.rows.iter().map(|r| r.count).sum()
+    }
+}
+
+/// The census, or `None` for a model without integer variables.
+fn structure(ctx: &Ctx<'_>) -> Option<MipStructure> {
+    let problem = ctx.problem;
+    if !problem.variables.values().any(|v| v.kind.is_integer()) {
+        return None;
+    }
+    let mut binary_variables = 0_usize;
+    let mut integer_variables = 0_usize;
+    for variable in problem.variables.values() {
         if is_binary(ctx, variable) {
-            binaries += 1;
+            binary_variables += 1;
         } else if variable.kind.is_integer() {
-            integers += 1;
+            integer_variables += 1;
         }
     }
-    let rows: usize = census.iter().sum();
-    let classes: Vec<String> = RowClass::ALL
+    let mut census = [0_usize; RowClass::ALL.len()];
+    for (id, constraint) in &problem.constraints {
+        let Constraint::Standard { coefficients, operator, rhs, .. } = constraint else {
+            continue;
+        };
+        if problem.constraint_class(*id) != ConstraintClass::Normal || !rhs.is_finite() {
+            continue;
+        }
+        let terms = row_terms(problem, coefficients);
+        if terms.is_empty() || terms.iter().any(|t| !t.1.is_finite()) {
+            continue;
+        }
+        census[classify(ctx, &terms, *operator, *rhs, ctx.config.big_m_min_ratio) as usize] += 1;
+    }
+    let rows = RowClass::ALL
         .iter()
-        .filter(|class| census[**class as usize] > 0)
-        .map(|class| format!("{} {}", census[*class as usize], class.label()))
+        .filter(|c| census[**c as usize] > 0)
+        .map(|c| RowCount { class: c.label(), count: census[*c as usize] })
         .collect();
+    Some(MipStructure { binary_variables, integer_variables, rows })
+}
+
+impl LpProblem {
+    /// Census of a mixed-integer model's variables and row classes, as reported by
+    /// the `mip-structure-summary` diagnostic. `None` when there is no integer variable.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when [`DiagnosticsConfig::validate`] fails.
+    pub fn mip_structure(&self, config: &DiagnosticsConfig) -> LpResult<Option<MipStructure>> {
+        config.validate()?;
+        Ok(structure(&Ctx { problem: self, config }))
+    }
+}
+
+/// The problem-wide census as a finding.
+fn report_summary(sink: &mut Sink, structure: &MipStructure) {
+    let rows = structure.row_count();
+    let classes: Vec<String> = structure.rows.iter().map(|r| format!("{} {}", r.count, r.class)).collect();
     sink.push(
         DiagnosticCode::MipStructureSummary,
         format!(
-            "MIP structure: {binaries} binary and {integers} general integer variables; {rows} {} ({})",
+            "MIP structure: {} binary and {} general integer variables; {rows} {} ({})",
+            structure.binary_variables,
+            structure.integer_variables,
             if rows == 1 { "row" } else { "rows" },
             if classes.is_empty() { "none".to_owned() } else { classes.join(", ") }
         ),
@@ -707,6 +792,18 @@ End";
             message, "MIP structure: 6 binary and 0 general integer variables; 12 rows (6 variable upper bound, 1 big-M, 5 other)",
             "max and min rows link one output to one commitment; ramp is the big-M row"
         );
+    }
+
+    #[test]
+    fn structure_is_available_without_running_the_checks() {
+        let problem = LpProblem::parse(UNIT_COMMITMENT).unwrap();
+        let structure = problem.mip_structure(&DiagnosticsConfig::default()).unwrap().expect("a MIP");
+        assert_eq!((structure.binary_variables, structure.integer_variables, structure.row_count()), (6, 0, 12));
+        assert_eq!(structure.rows.iter().find(|r| r.class == "big-M").map(|r| r.count), Some(1));
+        let lp = LpProblem::parse("Minimize\n obj: x\nSubject To\n c: x >= 1\nEnd").unwrap();
+        assert_eq!(lp.mip_structure(&DiagnosticsConfig::default()).unwrap(), None);
+        let bad = DiagnosticsConfig { max_per_code: 0, ..DiagnosticsConfig::default() };
+        assert!(problem.mip_structure(&bad).is_err());
     }
 
     #[test]
