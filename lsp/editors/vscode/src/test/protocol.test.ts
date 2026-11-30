@@ -7,6 +7,7 @@ import {
   parseMatrixResult,
   parseModelNames,
   parseModelResult,
+  parseProbeResult,
   parseSolveResult,
 } from '../pure/protocol';
 import { LIMITS } from '../pure/sanitise';
@@ -311,5 +312,58 @@ describe('parseModelNames', () => {
     const parsed = parseModelNames({ constraints: [{ name: 'c1' }, 4, { name: 7 }], variables: [{ name: 'x' }], objectives: 'no' });
     assert.deepEqual(parsed, { constraints: ['c1'], variables: ['x'], objectives: [] });
     assert.equal(parseModelNames(null), undefined);
+  });
+});
+
+describe('parseProbeResult', () => {
+  const raw = {
+    uri: 'file:///m.lp',
+    version: 2,
+    solver: { name: 'HiGHS', version: '1.11.0', helper: 'lp-highs 0.1.0' },
+    measured: {
+      presolve: { rowsBefore: 40, rowsAfter: 38, colsBefore: 210, colsAfter: 205, nnzAfter: 600, infeasible: false },
+      relaxationStatus: 'Optimal',
+      rootBound: 545.59,
+      rootStatus: 'ReachedSolutionLimit',
+      boundAfterCuts: 1311.8,
+      incumbent: 1535,
+      gapAfterCuts: 0.145,
+      rootNodes: 1,
+      integerColumns: 10,
+      fractionalColumns: 7,
+      fractionalFamilies: [{ family: 'y', fractional: 7, total: 10 }, { family: EVIL, fractional: 1, total: 2 }, 'junk'],
+      familiesTruncated: false,
+      search: { maxNodes: 100, status: 'x', nodes: 100 },
+    },
+    verdicts: [{ code: 'weakBound', certainty: 'heuristic', message: 'weak' }, 7],
+    notes: ['a note', 3],
+  };
+
+  it('reads the measured figures, verdicts and notes', () => {
+    const result = parseProbeResult(raw);
+    assert.ok(result);
+    assert.equal(result.rootBound, 545.59);
+    assert.equal(result.boundAfterCuts, 1311.8);
+    assert.equal(result.incumbent, 1535);
+    assert.equal(result.fractionalColumns, 7);
+    assert.equal(result.searchNodes, 100);
+    assert.deepEqual(result.presolve, { rowsBefore: 40, rowsAfter: 38, colsBefore: 210, colsAfter: 205, infeasible: false });
+    assert.deepEqual(result.verdicts, [{ code: 'weakBound', message: 'weak' }]);
+    assert.deepEqual(result.notes, ['a note']);
+    assert.equal(result.families.length, 2, 'a malformed family is dropped');
+    assert.ok(!result.families[1]?.family.includes('‮'), 'names are sanitised');
+  });
+
+  it('leaves absent bounds absent rather than inventing zeros', () => {
+    const result = parseProbeResult({ ...raw, measured: { ...raw.measured, incumbent: null, boundAfterCuts: undefined, presolve: null } });
+    assert.ok(result);
+    assert.equal(result.incumbent, undefined);
+    assert.equal(result.boundAfterCuts, undefined);
+    assert.equal(result.presolve, undefined);
+  });
+
+  it('refuses a result without a measured block', () => {
+    assert.equal(parseProbeResult(null), undefined);
+    assert.equal(parseProbeResult({ verdicts: [] }), undefined);
   });
 });

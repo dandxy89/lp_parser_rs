@@ -10,6 +10,7 @@ export interface FeatureCommand {
 
 export const FEATURE_COMMANDS: readonly FeatureCommand[] = [
   { command: 'lp.solve', title: 'Solve Model', request: 'lp/solve' },
+  { command: 'lp.probe', title: 'Probe MIP Root', request: 'lp/probe' },
   { command: 'lp.showMatrix', title: 'Show Coefficient Matrix', request: 'lp/matrix' },
   { command: 'lp.showDependencyGraph', title: 'Show Dependency Graph', request: 'lp/graph' },
   { command: 'lp.compareModels', title: 'Compare Models', request: 'lp/diff' },
