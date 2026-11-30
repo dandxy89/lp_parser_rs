@@ -1114,7 +1114,7 @@ impl App {
         self.spawn_pane(PaneTarget::PresolveLog, "HiGHS presolve", move || {
             let report = crate::highs_presolve::highs_presolve(&problem)?;
             let lines = crate::widgets::presolve::highs_log_lines(&report);
-            let export = ("highs_presolve.txt", report.log_text());
+            let export = ("highs_presolve.txt", crate::highs_presolve::log_text(&report));
             Ok((crate::state::ScrollPane { lines, scroll: 0, export: Some(export) }, None))
         });
     }

@@ -195,7 +195,8 @@ fn snapshot_highs_presolve_pane_120x40() {
     // The headline carries the wall-clock time; a snapshot cannot.
     report.duration = std::time::Duration::ZERO;
     let lines = crate::widgets::presolve::highs_log_lines(&report);
-    app.presolve_log = Some(crate::state::ScrollPane { lines, scroll: 0, export: Some(("highs_presolve.txt", report.log_text())) });
+    app.presolve_log =
+        Some(crate::state::ScrollPane { lines, scroll: 0, export: Some(("highs_presolve.txt", crate::highs_presolve::log_text(&report))) });
     insta::assert_snapshot!(render(&mut app, 120, 40).backend());
 }
 

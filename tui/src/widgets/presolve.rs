@@ -120,7 +120,7 @@ pub fn log_lines(stats: &PresolveStats) -> Vec<Line<'static>> {
 pub fn highs_log_lines(report: &HighsPresolveReport) -> Vec<Line<'static>> {
     let t = theme();
     let mut lines = vec![
-        Line::from(Span::styled(format!("  {}", report.headline()), Style::default().fg(t.text))),
+        Line::from(Span::styled(format!("  {}", crate::highs_presolve::headline(report)), Style::default().fg(t.text))),
         Line::from(Span::styled(
             format!(
                 "  {} rows, {} cols in \u{2192} {} rows, {} cols out",
