@@ -11,7 +11,10 @@ extensions that [`lp_parser_rs`](../rust) supports, and it keeps working while a
   numerical, mathematical or performance) and a certainty: proven findings are always published, while heuristic
   ones (smells that are sometimes intended, such as badly scaled coefficients) can be switched off with
   `lp.analysis.heuristics`. Solver and IIS findings appear once a solve has run. Both push and pull diagnostics
-  are supported, including workspace diagnostics for `*.lp` files that are not open.
+  are supported, including workspace diagnostics for `*.lp` files that are not open. Models with integer
+  variables also get static MIP findings (category performance): loose or unverifiable big-M coefficients, weak
+  aggregated links, binaries fixed by propagation, rows made redundant by propagation and very wide integer
+  domains. `lp/model` reports the census of integer variables and row classes as `summary.mip`.
 - **Navigation**: go to definition, declaration (a variable's type-section entry) and type definition, find
   references, highlights, linked editing of a name, call hierarchy (which constraints use a variable, and which
   variables a constraint uses), and document and workspace symbols.
@@ -20,8 +23,9 @@ extensions that [`lp_parser_rs`](../rust) supports, and it keeps working while a
 - **Hover and completion**: details on variables, constraints and keywords (with any `\ @description` comment
   written directly above the entry), and suggestions that fit where the cursor is.
 - **Formatting**: whole document, a selection, or on Enter. It never touches a file with syntax errors.
-- **Code actions**: quick fixes for the problems it reports, plus refactors such as adding a bound, moving a
-  variable between type sections and reordering sections.
+- **Code actions**: quick fixes for the problems it reports (including "Tighten M" for a loose big-M
+  coefficient), plus refactors such as adding a bound, moving a variable between type sections and reordering
+  sections.
 - **Extras**: inlay hints, semantic highlighting, folding, selection ranges, code lens (variable counts on
   constraints and objectives, usage counts on variables, and, with `codeLens.actions`, Solve on the objective and
   Explain on each named constraint) and signature help for `MAX`, `MIN`, `ABS`, `AND` and `OR`.
@@ -96,7 +100,10 @@ Everything lives under `lp` and is optional.
 | `analysis.rhsCoefficientRatioThreshold` | `1e9` | Flag a right-hand side larger than this multiple of the largest coefficient in its row. |
 | `analysis.feasibilityTolerance` | `1e-6` | Slack before a bound or row violation is reported as proven. |
 | `analysis.equalityTolerance` | `1e-9` | Relative tolerance for two normalised coefficients to count as equal. |
-| `analysis.maxPerCode` | `1000` | Diagnostics published per code before the rest are summarised. |
+| `analysis.maxPerCode` | `1000` | Diagnostics published per code before the rest are summarised. The first finding of each generated name family (`cap_1` ... `cap_500`) is always kept. |
+| `analysis.bigMMinRatio` | `2` | Smallest ratio of a big-M coefficient to its tightest valid value that `big-m-loose` reports. |
+| `analysis.integralityTolerance` | `1e-6` | Integrality tolerance used by `big-m-integrality-leak`. |
+| `analysis.propagationRounds` | `3` | Rounds of bound propagation behind the MIP findings; `0` uses only the bounds written in the file. |
 | `solver.path` | empty | Path of the `lp-highs` helper. Empty searches next to `lp-lsp`, then `PATH`. |
 | `solver.timeLimit` | `60` | Wall-clock limit for one solve, in seconds. |
 | `solution.inlayHints` | `true` | Show solution values as inlay hints after a solve. |

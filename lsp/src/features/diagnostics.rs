@@ -39,6 +39,10 @@ pub mod codes {
     pub const CONFLICTING_BOUNDS: &str = "conflicting-bounds";
     /// `=<` / `=>` spelling.
     pub const OPERATOR_SPELLING: &str = "operator-spelling";
+    /// A big-M coefficient looser than the bounds need (library code).
+    pub const BIG_M_LOOSE: &str = "big-m-loose";
+    /// A big-M coefficient that leaks through the integrality tolerance (library code).
+    pub const BIG_M_INTEGRALITY_LEAK: &str = "big-m-integrality-leak";
 }
 
 /// `source` of every diagnostic the server publishes. Model diagnostics carry
@@ -393,7 +397,8 @@ fn model_diagnostics(
     out: &mut Vec<Diagnostic>,
 ) {
     for finding in &model.diagnostics.diagnostics {
-        if !settings.publishes(finding.code) {
+        // The census is a model fact, not an editor problem: `lp/model` reports it.
+        if finding.code == DiagnosticCode::MipStructureSummary || !settings.publishes(finding.code) {
             continue;
         }
         let covered = match finding.code {
@@ -412,7 +417,8 @@ fn model_diagnostics(
 /// One [`ModelDiagnostic`] as an LSP diagnostic: `code`, `source`, severity
 /// (error, warning, information; heuristic information is a hint), the
 /// `UNNECESSARY` tag, `relatedInformation` for the other entities involved and
-/// `data` = `{ category, certainty }`.
+/// `data` = `{ category, certainty }`, plus `suggestion` when the finding names a
+/// coefficient edit.
 fn model_diagnostic(finding: &ModelDiagnostic, doc: &Document, model: &Model, settings: &AnalysisSettings) -> Diagnostic {
     let range = finding.subject.as_ref().and_then(|s| subject_range(doc, model, s)).unwrap_or_else(|| sense_range(doc));
     let message = match &finding.explanation {
@@ -424,7 +430,11 @@ fn model_diagnostic(finding: &ModelDiagnostic, doc: &Document, model: &Model, se
     let mut d = diagnostic(doc, range, severity(finding, settings), finding.code.as_str(), message);
     d.related_information = (!related.is_empty()).then_some(related);
     d.tags = UNNECESSARY.contains(&finding.code).then(|| vec![DiagnosticTag::UNNECESSARY]);
-    d.data = Some(serde_json::json!({ "category": finding.category, "certainty": finding.certainty }));
+    let mut data = serde_json::json!({ "category": finding.category, "certainty": finding.certainty });
+    if let Some(suggestion) = &finding.suggestion {
+        data["suggestion"] = serde_json::json!(suggestion);
+    }
+    d.data = Some(data);
     d
 }
 
@@ -501,7 +511,7 @@ mod tests {
     use super::*;
     use crate::position::Encoding;
 
-    const CLEAN: &str = "Minimize\n obj: x + y + z\nSubject To\n c1: x + y + z >= 1\nBounds\n x <= 10\nGenerals\n y\nEnd\n";
+    const CLEAN: &str = "Minimize\n obj: x + y + z\nSubject To\n c1: x + y + z >= 1\nBounds\n x <= 10\n y <= 10\nGenerals\n y\nEnd\n";
 
     fn document(text: &str) -> Document {
         let mut doc = Document::new("file:///test.lp".parse().unwrap(), text.to_owned(), 1, Encoding::Utf16);
@@ -673,6 +683,21 @@ mod tests {
         let doc = document(CLEAN);
         assert!(doc.semantic().unwrap().model().is_some());
         assert_eq!(compute(&doc, &Config::default()), []);
+    }
+
+    #[test]
+    fn big_m_findings_carry_the_suggestion_and_the_census_stays_out_of_the_editor() {
+        let doc = document("Minimize\n obj: p + u\nSubject To\n cap: p + q <= 400\n link: p - 1000 u <= 0\nBinary\n u\nEnd\n");
+        let found = compute(&doc, &Config::default());
+        let loose: Vec<_> = found.iter().filter(|d| d.code == Some(NumberOrString::String("big-m-loose".to_owned()))).collect();
+        assert_eq!(loose.len(), 1, "{found:?}");
+        assert_eq!(loose[0].severity, Some(DiagnosticSeverity::INFORMATION));
+        assert_eq!(covered(&doc, loose[0]), "u");
+        assert_eq!(
+            loose[0].data.as_ref().unwrap()["suggestion"],
+            serde_json::json!({ "coefficientOf": "u", "current": -1000.0, "proposed": -400.0 })
+        );
+        assert!(found.iter().all(|d| d.code != Some(NumberOrString::String("mip-structure-summary".to_owned()))));
     }
 
     #[test]

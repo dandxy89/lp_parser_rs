@@ -66,6 +66,7 @@ pub fn actions(doc: &Document, range: LspRange, context: &CodeActionContext, laz
         actions.duplicate_names();
         actions.operator_spellings();
         actions.declarations();
+        actions.tighten_big_m();
     }
     if actions.wants(&CodeActionKind::REFACTOR) {
         actions.add_bound();
@@ -297,6 +298,36 @@ impl Actions<'_> {
             let diagnostics = self.diagnostics(codes::OPERATOR_SPELLING, &(0..doc.text.len()));
             let edits = all.into_iter().map(fix).collect();
             self.push("Normalise all `=<` / `=>` operators in file".to_owned(), CodeActionKind::QUICKFIX, edits, diagnostics, false);
+        }
+    }
+
+    /// `big-m-loose` and `big-m-integrality-leak` carry a smaller coefficient
+    /// for the switch variable that the variable bounds still allow; write it
+    /// in place.
+    fn tighten_big_m(&mut self) {
+        let doc = self.doc;
+        let findings: Vec<Diagnostic> = self
+            .context
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(&d.code, Some(NumberOrString::String(c)) if c == codes::BIG_M_LOOSE || c == codes::BIG_M_INTEGRALITY_LEAK))
+            .filter(|d| self.touches(&doc.byte_range(d.range)))
+            .cloned()
+            .collect();
+        for finding in findings {
+            let Some(suggestion) = finding.data.as_ref().and_then(|data| data.get("suggestion")).filter(|s| !s.is_null()) else {
+                continue;
+            };
+            let (Some(variable), Some(current), Some(proposed)) = (
+                suggestion.get("coefficientOf").and_then(Value::as_str),
+                suggestion.get("current").and_then(Value::as_f64),
+                suggestion.get("proposed").and_then(Value::as_f64),
+            ) else {
+                continue;
+            };
+            let Some(edit) = coefficient_edit(doc, doc.byte_range(finding.range).start, variable, current, proposed) else { continue };
+            let title = format!("Tighten M for `{variable}` to {}", format_number(proposed.abs()));
+            self.push(title, CodeActionKind::QUICKFIX, vec![edit], Some(vec![finding]), true);
         }
     }
 
@@ -580,6 +611,32 @@ fn scale_terms(doc: &Document, block: Node<'_>, scale: impl Fn(f64) -> f64) -> O
         }
     }
     Some(edits)
+}
+
+/// The edit that changes the coefficient of `variable` in the constraint at
+/// `at` from `current` to `proposed`, or `None` when the row does not read as
+/// the finding expects (edited since, repeated term, implicit coefficient, a
+/// sign change).
+fn coefficient_edit(doc: &Document, at: usize, variable: &str, current: f64, proposed: f64) -> Option<Edit> {
+    let constraint = syntax::ancestor(doc.tree.root_node().descendant_for_byte_range(at, at)?, kind::CONSTRAINT)?;
+    let expression = nodes_in(constraint, &constraint.byte_range(), kind::LINEAR_EXPRESSION).into_iter().next()?;
+    let mut matching = children(expression).into_iter().enumerate().filter(|(_, c)| {
+        c.kind() == kind::TERM && children(*c).into_iter().any(|n| n.kind() == kind::IDENTIFIER && doc.node_text(n) == variable)
+    });
+    let (index, term) = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    let number = term.named_child(0).filter(|n| n.kind() == kind::NUMBER)?;
+    let value = syntax::parse_number(doc.node_text(number))?;
+    let siblings = children(expression);
+    let negative = index.checked_sub(1).and_then(|i| siblings.get(i)).is_some_and(|s| s.kind() == "-");
+    let written = if negative { -value } else { value };
+    // The row must still say what the finding saw, and the sign must survive.
+    if (written - current).abs() > 1e-9 * current.abs().max(1.0) || written.signum() != proposed.signum() {
+        return None;
+    }
+    Some((number.byte_range(), format_number(proposed.abs())))
 }
 
 /// Shortest round-tripping decimal, in exponent form when very large or small.
@@ -973,6 +1030,54 @@ mod tests {
         assert!(apply(&d, &rename).ends_with(" c1_3: x <= 2\nend\n"));
         // The first definition is not a duplicate.
         assert!(!titles(&at(&d, "c1:")).iter().any(|t| t.starts_with("Rename")));
+    }
+
+    /// A `big-m-loose` diagnostic anchored on `variable`'s occurrence in the row at `row`.
+    fn big_m_diagnostic(d: &Document, row: &str, variable: &str, current: f64, proposed: f64) -> Diagnostic {
+        let at = d.text.find(row).unwrap() + row.find(variable).unwrap();
+        Diagnostic {
+            range: d.range(at..at + variable.len()),
+            severity: Some(DiagnosticSeverity::INFORMATION),
+            code: Some(NumberOrString::String(codes::BIG_M_LOOSE.to_owned())),
+            message: "loose".to_owned(),
+            data: Some(json!({
+                "category": "performance",
+                "certainty": "proven",
+                "suggestion": { "coefficientOf": variable, "current": current, "proposed": proposed }
+            })),
+            ..Diagnostic::default()
+        }
+    }
+
+    #[test]
+    fn loose_big_m_is_tightened_in_place() {
+        let d = doc("min\n obj: p + u\nst\n link: p - 1000 u <= 0\n cap: p <= 400\nbinaries\n u\nend\n");
+        let diagnostic = big_m_diagnostic(&d, "link: p - 1000 u <= 0", "u", -1000.0, -400.0);
+        let offset = d.text.find("1000 u").unwrap() + "1000 ".len();
+        let context = CodeActionContext { diagnostics: vec![diagnostic.clone()], ..CodeActionContext::default() };
+        let actions = run_with(&d, offset..offset, &context);
+        let fix = find(&actions, "Tighten M for `u` to 400");
+        assert_eq!(fix.kind, Some(CodeActionKind::QUICKFIX));
+        assert_eq!(fix.diagnostics, Some(vec![diagnostic]));
+        assert_eq!(apply(&d, &fix), "min\n obj: p + u\nst\n link: p - 400 u <= 0\n cap: p <= 400\nbinaries\n u\nend\n");
+        // No diagnostic in the context: no action.
+        assert!(!titles(&at(&d, "1000")).iter().any(|t| t.starts_with("Tighten")));
+    }
+
+    #[test]
+    fn stale_or_ambiguous_big_m_offers_nothing() {
+        // The row was edited since the finding: the written coefficient is no longer the one it saw.
+        let d = doc("min\n obj: p + u\nst\n link: p - 900 u <= 0\nbinaries\n u\nend\n");
+        let stale = big_m_diagnostic(&d, "link: p - 900 u <= 0", "u", -1000.0, -400.0);
+        let context = CodeActionContext { diagnostics: vec![stale], ..CodeActionContext::default() };
+        let at = d.text.find("900 u").unwrap() + "900 ".len();
+        assert!(!run_with(&d, at..at, &context).iter().any(|a| a.title.starts_with("Tighten")));
+        // The variable is listed twice: which term to change is unclear.
+        let d = doc("min\n obj: p + u\nst\n link: p - 600 u - 400 u <= 0\nbinaries\n u\nend\n");
+        let twice = big_m_diagnostic(&d, "link: p - 600 u - 400 u <= 0", "u", -1000.0, -400.0);
+        let context = CodeActionContext { diagnostics: vec![twice], ..CodeActionContext::default() };
+        let at = d.text.find("600 u").unwrap() + "600 ".len();
+        assert!(!run_with(&d, at..at, &context).iter().any(|a| a.title.starts_with("Tighten")));
     }
 
     #[test]

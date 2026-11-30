@@ -52,6 +52,12 @@ pub struct AnalysisSettings {
     pub rhs_coefficient_ratio_threshold: f64,
     /// `DiagnosticsConfig::max_per_code`.
     pub max_per_code: usize,
+    /// `DiagnosticsConfig::big_m_min_ratio`.
+    pub big_m_min_ratio: f64,
+    /// `DiagnosticsConfig::integrality_tolerance`.
+    pub integrality_tolerance: f64,
+    /// `DiagnosticsConfig::propagation_rounds`.
+    pub propagation_rounds: usize,
     /// Upstream thresholds (`largeCoefficientThreshold`, ...).
     #[serde(flatten)]
     pub thresholds: AnalysisConfig,
@@ -69,6 +75,9 @@ impl Default for AnalysisSettings {
             equality_tolerance: upstream.equality_tolerance,
             rhs_coefficient_ratio_threshold: upstream.rhs_coefficient_ratio_threshold,
             max_per_code: upstream.max_per_code,
+            big_m_min_ratio: upstream.big_m_min_ratio,
+            integrality_tolerance: upstream.integrality_tolerance,
+            propagation_rounds: upstream.propagation_rounds,
             thresholds: upstream.thresholds,
         }
     }
@@ -84,6 +93,9 @@ impl AnalysisSettings {
         config.equality_tolerance = self.equality_tolerance;
         config.rhs_coefficient_ratio_threshold = self.rhs_coefficient_ratio_threshold;
         config.max_per_code = self.max_per_code;
+        config.big_m_min_ratio = self.big_m_min_ratio;
+        config.integrality_tolerance = self.integrality_tolerance;
+        config.propagation_rounds = self.propagation_rounds;
         config
     }
 
@@ -116,7 +128,7 @@ pub struct CategorySettings {
     pub numerical: bool,
     /// Infeasible, contradictory or unbounded formulations.
     pub mathematical: bool,
-    /// Findings about the analysis itself, such as truncation.
+    /// Findings that cost solve time (big-M, weak links, wide integers) and notes about the analysis itself.
     pub performance: bool,
 }
 
@@ -311,6 +323,9 @@ mod tests {
             serde_json::json!({ "analysis": { "feasibilityTolerance": -1.0 } }),
             serde_json::json!({ "analysis": { "equalityTolerance": -1e-9 } }),
             serde_json::json!({ "analysis": { "maxPerCode": 0 } }),
+            serde_json::json!({ "analysis": { "bigMMinRatio": 0.5 } }),
+            serde_json::json!({ "analysis": { "integralityTolerance": 0.0 } }),
+            serde_json::json!({ "analysis": { "propagationRounds": 1000 } }),
             serde_json::json!({ "analysis": { "severityOverrides": { "no-such-code": "off" } } }),
             serde_json::json!({ "analysis": { "severityOverrides": { "duplicate-row": "loud" } } }),
         ] {
@@ -327,6 +342,13 @@ mod tests {
         let mapped = config.analysis.diagnostics_config();
         assert!((mapped.feasibility_tolerance - 1e-4).abs() < f64::EPSILON);
         assert_eq!(mapped.max_per_code, 7);
+        let mip = Config::from_value(serde_json::json!({
+            "analysis": { "bigMMinRatio": 4.0, "integralityTolerance": 1e-5, "propagationRounds": 6 }
+        }))
+        .unwrap()
+        .analysis
+        .diagnostics_config();
+        assert_eq!((mip.big_m_min_ratio, mip.integrality_tolerance, mip.propagation_rounds), (4.0, 1e-5, 6));
         assert!((mapped.thresholds.large_rhs_threshold - 5.0).abs() < f64::EPSILON);
         assert_eq!(Config::default().analysis.diagnostics_config(), DiagnosticsConfig::default());
     }
@@ -387,6 +409,9 @@ mod tests {
         assert_eq!(properties["lp.analysis.feasibilityTolerance"]["default"], defaults.analysis.feasibility_tolerance);
         assert_eq!(properties["lp.analysis.equalityTolerance"]["default"], defaults.analysis.equality_tolerance);
         assert_eq!(properties["lp.analysis.rhsCoefficientRatioThreshold"]["default"], defaults.analysis.rhs_coefficient_ratio_threshold);
+        assert_eq!(properties["lp.analysis.bigMMinRatio"]["default"], defaults.analysis.big_m_min_ratio);
+        assert_eq!(properties["lp.analysis.integralityTolerance"]["default"], defaults.analysis.integrality_tolerance);
+        assert_eq!(properties["lp.analysis.propagationRounds"]["default"], defaults.analysis.propagation_rounds);
         assert_eq!(properties["lp.solver.timeLimit"]["default"], crate::requests::SolverSettings::default().time_limit);
         assert_eq!(properties["lp.solution.inlayHints"]["default"], crate::solution::SolutionSettings::default().inlay_hints);
         assert_eq!(properties["lp.solution.showStale"]["default"], crate::solution::SolutionSettings::default().show_stale);
