@@ -231,7 +231,7 @@ Over SSH or inside tmux (`SSH_TTY` or `TMUX` set), yanks go through the terminal
 | `I`     | Irreducible infeasible subsystem: a minimal conflicting set         |
 | `R`     | Ranging: how far each objective coefficient and row activity can move before the basis changes |
 
-`B`, `O`, `U`, `I` and `R` run on a background thread; any key other than a scroll key closes the pane (cancelling a run in progress), and `w` writes the finished report to `<stem>_solve_profile.txt`, `<stem>_unbounded_ray.txt`, `<stem>_iis.txt` or `<stem>_ranging.txt`, where `<stem>` is file 1's name without its extension.
+`B`, `O`, `U`, `I` and `R` run on a background thread; any key other than a scroll key closes the pane (cancelling a run in progress; `O` interrupts its solver, which stops at its next check instead of running on to its 30 s limit, while a presolve in progress ends only at that limit), and `w` writes the finished report to `<stem>_solve_profile.txt`, `<stem>_unbounded_ray.txt`, `<stem>_iis.txt` or `<stem>_ranging.txt`, where `<stem>` is file 1's name without its extension.
 
 **Export**
 
