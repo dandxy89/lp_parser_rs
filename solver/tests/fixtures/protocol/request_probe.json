@@ -1,0 +1,1 @@
+{"protocol":2,"mode":"probe","format":"lp","text":"min\nobj: x\nst\nc1: x >= 1\nend","options":{"timeLimit":10.0,"mipMaxNodes":500},"diagnose":"auto","includeLog":false}

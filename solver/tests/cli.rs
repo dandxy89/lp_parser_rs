@@ -1,4 +1,4 @@
-//! Black-box tests of the `lp-highs` binary (protocol 1, section 2.9).
+//! Black-box tests of the `lp-highs` binary (protocol 2).
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -112,9 +112,27 @@ fn malformed_stdin_exits_two_with_a_protocol_error() {
 
 #[test]
 fn a_foreign_protocol_version_exits_two() {
-    let output = run(&["solve"], r#"{"protocol":2,"format":"lp","text":"min\nobj: x\nend"}"#);
+    let output = run(&["solve"], r#"{"protocol":3,"format":"lp","text":"min\nobj: x\nend"}"#);
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported protocol 2"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported protocol 3, this helper speaks 1 to 2"));
+}
+
+#[test]
+fn a_version_one_solve_is_answered_in_version_one() {
+    let request = r#"{"protocol":1,"format":"lp","text":"Minimize\n obj: x\nSubject To\n c1: x >= 2\nEnd"}"#;
+    let output = run(&["solve"], request);
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    let response = SolveResponse::from_json(&String::from_utf8_lossy(&output.stdout)).expect("a valid response");
+    assert_eq!(response.protocol, 1, "a version-1 client expects its own version back");
+    assert!(response.ok && response.result.is_some());
+}
+
+#[test]
+fn a_version_one_probe_is_refused() {
+    let request = r#"{"protocol":1,"mode":"probe","format":"lp","text":"Minimize\n obj: x\nSubject To\n c1: x >= 2\nBinary\n x\nEnd"}"#;
+    let output = run(&["solve"], request);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("need protocol 2"));
 }
 
 #[test]
@@ -151,4 +169,17 @@ fn highs_opt_next_to_the_model_applies_to_the_solve() {
     let response = SolveResponse::from_json(&String::from_utf8_lossy(&output.stdout)).expect("response");
     let log = response.result.expect("success").log.expect("log requested");
     assert!(log.contains("simplex_strategy = 1"), "applied options appear at the top of the log: {log}");
+}
+
+#[test]
+fn a_probe_request_reports_the_root_over_the_wire() {
+    let mut request = lp(
+        "Minimize\n obj: 100 y1 + 100 y2 + x1 + x2\nSubject To\n demand: x1 + x2 >= 50\n link1: x1 - 1000 y1 <= 0\n link2: x2 - 1000 y2 <= 0\nBinary\n y1 y2\nEnd",
+    );
+    request.mode = lp_highs::protocol::Mode::Probe;
+    let (output, response) = solve(&request);
+    assert_eq!(output.status.code(), Some(0));
+    let probe = response.probe.expect("a probe body");
+    assert!((probe.measured.root_bound.expect("root bound") - 55.0).abs() < 1e-6);
+    assert!(probe.verdicts.iter().all(|v| v.certainty == lp_highs::protocol::Certainty::Heuristic));
 }

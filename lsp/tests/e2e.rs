@@ -893,11 +893,11 @@ mod fake_solver {
 
     use super::*;
 
-    const OK_RESPONSE: &str = r#"{"protocol":1,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Optimal","objectiveValue":4.0,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[{"name":"x","value":0.0,"reducedCost":1.0},{"name":"y","value":2.0,"reducedCost":0.0}],"constraints":[{"name":"c1","activity":2.0,"dual":2.0,"slack":0.0,"binding":true},{"name":"c2","activity":-2.0,"dual":0.0,"slack":10.0,"binding":false}],"skipped":{"sos":0},"infeasibility":null,"log":null}}"#;
+    const OK_RESPONSE: &str = r#"{"protocol":2,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Optimal","objectiveValue":4.0,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[{"name":"x","value":0.0,"reducedCost":1.0},{"name":"y","value":2.0,"reducedCost":0.0}],"constraints":[{"name":"c1","activity":2.0,"dual":2.0,"slack":0.0,"binding":true},{"name":"c2","activity":-2.0,"dual":0.0,"slack":10.0,"binding":false}],"skipped":{"sos":0},"infeasibility":null,"log":null}}"#;
 
-    const INFEASIBLE_RESPONSE: &str = r#"{"protocol":1,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Infeasible","objectiveValue":null,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[],"constraints":[],"skipped":{"sos":0},"infeasibility":{"method":"iis","constraints":[{"name":"c1","side":"lower"},{"name":"c2","side":"upper"}],"bounds":[{"variable":"x","side":"upper"}]},"log":null}}"#;
+    const INFEASIBLE_RESPONSE: &str = r#"{"protocol":2,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Infeasible","objectiveValue":null,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[],"constraints":[],"skipped":{"sos":0},"infeasibility":{"method":"iis","constraints":[{"name":"c1","side":"lower"},{"name":"c2","side":"upper"}],"bounds":[{"variable":"x","side":"upper"}]},"log":null}}"#;
 
-    const INFO: &str = r#"{"name":"lp-highs","version":"0.1.0","protocol":1,"highs":"1.11.0"}"#;
+    const INFO: &str = r#"{"name":"lp-highs","version":"0.1.0","protocol":2,"highs":"1.11.0"}"#;
 
     /// A helper script: `info` prints [`INFO`], `solve` runs `solve_body`.
     fn helper(dir: &Path, solve_body: &str) -> PathBuf {
@@ -971,7 +971,7 @@ mod fake_solver {
         let info = h.request("lp/solverInfo", json!({})).await;
         assert_eq!(
             (info["available"].clone(), info["helperVersion"].clone(), info["highsVersion"].clone(), info["protocol"].clone()),
-            (json!(true), json!("0.1.0"), json!("1.11.0"), json!(1))
+            (json!(true), json!("0.1.0"), json!("1.11.0"), json!(2))
         );
 
         let result = h
@@ -995,7 +995,7 @@ mod fake_solver {
         let request: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("request.json")).unwrap()).unwrap();
         assert_eq!(
             (request["protocol"].clone(), request["format"].clone(), request["text"].clone()),
-            (json!(1), json!("lp"), json!(MODEL))
+            (json!(2), json!("lp"), json!(MODEL))
         );
         assert_eq!(
             (request["options"]["timeLimit"].clone(), request["options"]["mipRelGap"].clone(), request["diagnose"].clone()),
@@ -1172,17 +1172,17 @@ mod fake_solver {
             ("cat > /dev/null\necho 'not json'", "solverFailed", "invalid JSON"),
             ("cat > /dev/null\necho '{\"protocol\":2,\"ok\":true}'", "solverFailed", "wrong protocol"),
             (
-                "cat > /dev/null\necho '{\"protocol\":1,\"ok\":false,\"error\":{\"kind\":\"unsupportedModel\",\"message\":\"indicator constraints\"}}'",
+                "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"unsupportedModel\",\"message\":\"indicator constraints\"}}'",
                 "unsupportedModel",
                 "unsupported",
             ),
             (
-                "cat > /dev/null\necho '{\"protocol\":1,\"ok\":false,\"error\":{\"kind\":\"parseError\",\"message\":\"bad\"}}'",
+                "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"parseError\",\"message\":\"bad\"}}'",
                 "parseError",
                 "helper parse error",
             ),
             (
-                "cat > /dev/null\necho '{\"protocol\":1,\"ok\":false,\"error\":{\"kind\":\"protocol\",\"message\":\"bad request\"}}'\nexit 2",
+                "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"protocol\",\"message\":\"bad request\"}}'\nexit 2",
                 "solverFailed",
                 "protocol error",
             ),
@@ -1214,15 +1214,37 @@ mod fake_solver {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_helper_with_another_protocol_is_unavailable() {
         let dir = temp_dir("solve-protocol");
-        let helper = helper_with_info(&dir, r#"{"name":"lp-highs","version":"9.0.0","protocol":2,"highs":"2.0.0"}"#, "exit 2");
+        let helper = helper_with_info(&dir, r#"{"name":"lp-highs","version":"9.0.0","protocol":3,"highs":"2.0.0"}"#, "exit 2");
         let uri = model_uri(&dir);
         let mut h = Harness::start();
         let init = h.open_with(&uri, MODEL, settings(&helper)).await;
         assert_eq!(init["capabilities"]["experimental"]["lp"]["solver"], false);
         let info = h.request("lp/solverInfo", json!({})).await;
-        assert!(info["reason"].as_str().is_some_and(|r| r.contains("protocol 2") && r.contains("expects protocol 1")), "{info}");
+        assert!(info["reason"].as_str().is_some_and(|r| r.contains("protocol 3") && r.contains("expects protocol 2")), "{info}");
         let error = h.call("lp/solve", json!({ "textDocument": doc(&uri) })).await.expect_err("mismatch");
         assert_eq!(data_kind(&error), Some("solverUnavailable".to_owned()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_version_one_helper_still_solves_but_cannot_probe() {
+        let dir = temp_dir("solve-v1");
+        let response = OK_RESPONSE.replacen("\"protocol\":2", "\"protocol\":1", 1);
+        let helper =
+            helper_with_info(&dir, r#"{"name":"lp-highs","version":"0.1.0","protocol":1,"highs":"1.11.0"}"#, &answering(&dir, &response));
+        let uri = model_uri(&dir);
+        let mut h = Harness::start();
+        let init = h.open_with(&uri, MODEL, settings(&helper)).await;
+        assert_eq!(init["capabilities"]["experimental"]["lp"]["solver"], true);
+
+        let result = h.request("lp/solve", json!({ "textDocument": doc(&uri) })).await;
+        assert_eq!(result["status"], "Optimal");
+        let request: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("request.json")).unwrap()).unwrap();
+        assert_eq!(request["protocol"], 1, "a version-1 helper is spoken to in version 1");
+
+        let error = h.call("lp/probe", json!({ "textDocument": doc(&uri) })).await.expect_err("no probe at version 1");
+        assert_eq!(data_kind(&error), Some("solverUnavailable".to_owned()));
+        assert!(error.message.contains("upgrade lp-highs"), "{error:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

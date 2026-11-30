@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lp_highs::protocol::{
-    Diagnose, ErrorKind, Format, HelperInfo, MAX_REQUEST_BYTES, PROTOCOL_VERSION, Phase, SolveOptions, SolveOutcome, SolveRequest,
-    SolveResponse,
+    Diagnose, ErrorKind, Format, HelperInfo, MAX_REQUEST_BYTES, MIN_PROTOCOL_VERSION, Mode, PROTOCOL_VERSION, Phase, SolveOptions,
+    SolveOutcome, SolveRequest, SolveResponse,
 };
 use lp_parser_rs::LpProblem;
 use ls_types::Uri;
@@ -159,9 +159,15 @@ impl SolverStatus {
 /// The reason the helper is not usable.
 pub fn parse_info(stdout: &[u8]) -> Result<HelperInfo, String> {
     let info: HelperInfo = serde_json::from_slice(stdout).map_err(|e| format!("`lp-highs info` printed invalid JSON: {e}"))?;
-    if info.protocol != PROTOCOL_VERSION {
+    if info.protocol < MIN_PROTOCOL_VERSION {
         return Err(format!(
-            "{} {} speaks protocol {}, but this lp-lsp expects protocol {PROTOCOL_VERSION}",
+            "{} {} speaks protocol {}, older than the {MIN_PROTOCOL_VERSION} to {PROTOCOL_VERSION} this lp-lsp speaks: upgrade lp-highs",
+            info.name, info.version, info.protocol
+        ));
+    }
+    if info.protocol > PROTOCOL_VERSION {
+        return Err(format!(
+            "{} {} speaks protocol {}, but this lp-lsp expects protocol {PROTOCOL_VERSION}: upgrade lp-lsp",
             info.name, info.version, info.protocol
         ));
     }
@@ -300,7 +306,7 @@ mod process {
     use std::process::Stdio;
     use std::time::Instant;
 
-    use lp_highs::protocol::{Event, Phase, SolveRequest, SolveResponse};
+    use lp_highs::protocol::{Event, PROBE_PROTOCOL_VERSION, Phase, SolveRequest, SolveResponse};
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
     use tokio::process::Command;
     use tokio::sync::mpsc::UnboundedSender;
@@ -358,6 +364,28 @@ mod process {
         parse_info(&output.stdout)
     }
 
+    /// The request as the helper reads it. A version-1 helper still solves; it
+    /// is spoken to in version 1, and cannot probe.
+    ///
+    /// # Errors
+    /// `solverUnavailable` when the request needs a protocol the helper lacks, `solverFailed` when it cannot be encoded.
+    fn encode_request(helper: &Helper, request: &SolveRequest) -> Result<Vec<u8>, RequestError> {
+        if helper.info.protocol < PROBE_PROTOCOL_VERSION && (request.mode == super::Mode::Probe || request.options.mip_max_nodes.is_some())
+        {
+            let reason = format!(
+                "{} {} speaks protocol {}, which cannot probe: upgrade lp-highs",
+                helper.info.name, helper.info.version, helper.info.protocol
+            );
+            return Err(
+                RequestError::failed(FailureKind::SolverUnavailable, format!("no solver available: {reason}")).with("reason", reason)
+            );
+        }
+        let mut wire = request.clone();
+        wire.protocol = helper.info.protocol;
+        serde_json::to_vec(&wire)
+            .map_err(|e| RequestError::failed(FailureKind::SolverFailed, format!("cannot encode the solve request: {e}")))
+    }
+
     /// Run one solve: write the request, stream phase events to `events`, read
     /// the response. Killed when the future is dropped, on cancellation, or
     /// after the time limit plus a grace period.
@@ -375,7 +403,7 @@ mod process {
             let error = RequestError::failed(FailureKind::SolverFailed, message);
             if tail.is_empty() { error } else { error.with("stderrTail", tail) }
         };
-        let body = serde_json::to_vec(request).map_err(|e| failed(format!("cannot encode the solve request: {e}"), ""))?;
+        let body = encode_request(helper, request)?;
 
         let mut command = Command::new(&helper.path);
         command.arg("solve").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -518,12 +546,12 @@ mod tests {
     fn requests_take_the_default_time_limit_and_validate_options() {
         let settings = SolverSettings::default();
         let request = build_request("min\nend", &params(), &settings).expect("valid");
-        assert_eq!((request.protocol, request.format), (1, Format::Lp));
+        assert_eq!((request.protocol, request.format), (PROTOCOL_VERSION, Format::Lp));
         assert_eq!(request.options.time_limit, Some(60.0));
         assert_eq!(request.diagnose, Diagnose::Auto);
 
         let mut p = params();
-        p.options = Some(SolveOptions { time_limit: Some(5.0), mip_rel_gap: Some(0.01), presolve: None, threads: Some(2) });
+        p.options = Some(SolveOptions { time_limit: Some(5.0), mip_rel_gap: Some(0.01), threads: Some(2), ..SolveOptions::default() });
         p.diagnose = Some(Diagnose::Never);
         p.include_log = true;
         let request = build_request("min\nend", &p, &settings).expect("valid");
@@ -563,23 +591,29 @@ mod tests {
             assert!(matches!(error, Some(RequestError::Failed(f)) if f.kind == expected && f.message == "nope"), "{kind:?}");
         }
         let inconsistent = SolveResponse {
-            protocol: 1,
+            protocol: PROTOCOL_VERSION,
             ok: true,
             result: None,
+            probe: None,
             error: Some(ProtocolError { kind: ErrorKind::ParseError, message: "x".into() }),
         };
         assert!(matches!(outcome(inconsistent), Err(RequestError::Failed(f)) if f.kind == FailureKind::SolverFailed));
-        let wrong_protocol = SolveResponse { protocol: 2, ..SolveResponse::success(sample_outcome()) };
+        let wrong_protocol = SolveResponse { protocol: PROTOCOL_VERSION + 1, ..SolveResponse::success(sample_outcome()) };
         assert!(outcome(wrong_protocol).is_err());
     }
 
     #[test]
     fn info_is_checked_for_protocol_compatibility() {
-        let good = br#"{"name":"lp-highs","version":"0.1.0","protocol":1,"highs":"1.11.0"}"#;
+        let good = br#"{"name":"lp-highs","version":"0.1.0","protocol":2,"highs":"1.11.0"}"#;
         assert_eq!(parse_info(good).map(|i| i.version), Ok("0.1.0".to_owned()));
-        let future = br#"{"name":"lp-highs","version":"9.0.0","protocol":2,"highs":"1.11.0"}"#;
+        let future = br#"{"name":"lp-highs","version":"9.0.0","protocol":3,"highs":"1.11.0"}"#;
         let reason = parse_info(future).expect_err("mismatch");
-        assert!(reason.contains("protocol 2") && reason.contains("expects protocol 1"), "{reason}");
+        assert!(reason.contains("protocol 3") && reason.contains("expects protocol 2") && reason.contains("upgrade lp-lsp"), "{reason}");
+        let past = br#"{"name":"lp-highs","version":"0.1.0","protocol":1,"highs":"1.11.0"}"#;
+        assert_eq!(parse_info(past).map(|i| i.protocol), Ok(1), "a version-1 helper still solves");
+        let ancient = br#"{"name":"lp-highs","version":"0.0.1","protocol":0,"highs":"1.11.0"}"#;
+        let reason = parse_info(ancient).expect_err("too old");
+        assert!(reason.contains("protocol 0") && reason.contains("upgrade lp-highs"), "{reason}");
         assert!(parse_info(b"not json").expect_err("garbage").contains("invalid JSON"));
     }
 
@@ -594,11 +628,11 @@ mod tests {
 
     #[test]
     fn status_renders_solver_info_and_unavailable_errors() {
-        let info = HelperInfo { name: "lp-highs".into(), version: "0.1.0".into(), protocol: 1, highs: "1.11.0".into() };
+        let info = HelperInfo { name: "lp-highs".into(), version: "0.1.0".into(), protocol: PROTOCOL_VERSION, highs: "1.11.0".into() };
         let available = SolverStatus::Available(Helper { path: PathBuf::from("/opt/lp-highs"), info });
         assert_eq!(
             available.info_json(),
-            json!({ "available": true, "path": "/opt/lp-highs", "helperVersion": "0.1.0", "highsVersion": "1.11.0", "protocol": 1 })
+            json!({ "available": true, "path": "/opt/lp-highs", "helperVersion": "0.1.0", "highsVersion": "1.11.0", "protocol": PROTOCOL_VERSION })
         );
         let missing = SolverStatus::Unavailable(NOT_FOUND.to_owned());
         assert_eq!(missing.info_json(), json!({ "available": false, "reason": NOT_FOUND }));

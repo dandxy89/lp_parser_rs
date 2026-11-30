@@ -9,10 +9,11 @@ use std::time::Instant;
 use lp_parser_rs::model::{ComparisonOp, Constraint, VariableKind};
 use lp_parser_rs::problem::LpProblem;
 
+use crate::probe::{ProbeError, ProbeParams, ProbeStage, probe_problem};
 use crate::protocol::{
     ConstraintSolution, Diagnose, DiagnosisMethod, ErrorKind, Event, Format, Infeasibility, InfeasibleBound, InfeasibleConstraint,
-    MAX_LOG_BYTES, PROTOCOL_VERSION, Phase, Side, Skipped, SolveOptions, SolveOutcome, SolveRequest, SolveResponse, SolverId, Timings,
-    VariableSolution,
+    MAX_LOG_BYTES, MIN_PROTOCOL_VERSION, Mode, PROTOCOL_VERSION, Phase, Side, Skipped, SolveOptions, SolveOutcome, SolveRequest,
+    SolveResponse, SolverId, Timings, VariableSolution,
 };
 use crate::query;
 use crate::solve::{self, SolvePhase, SolveResult};
@@ -37,13 +38,24 @@ fn solver_id() -> SolverId {
 ///
 /// `on_event` is called as each [`Phase`] begins. Setting `cancel` interrupts a
 /// running solve or diagnosis (the response then carries the `ReachedInterrupt`
-/// status). Never panics on bad input: parse failures, unsupported models and
+/// status; a probe fails with a "cancelled" error instead). Never panics on bad input: parse failures, unsupported models and
 /// solver failures are all reported as an unsuccessful [`SolveResponse`].
-pub fn run_request(request: &SolveRequest, cancel: &AtomicBool, mut on_event: impl FnMut(Event)) -> SolveResponse {
+pub fn run_request(request: &SolveRequest, cancel: &AtomicBool, on_event: impl FnMut(Event)) -> SolveResponse {
     if let Err(violation) = request.validate() {
-        return SolveResponse::failure(ErrorKind::Protocol, violation.to_string());
+        let mut response = SolveResponse::failure(ErrorKind::Protocol, violation.to_string());
+        // A client that speaks a supported version expects that version back, whatever else is wrong.
+        if (MIN_PROTOCOL_VERSION..=PROTOCOL_VERSION).contains(&request.protocol) {
+            response.protocol = request.protocol;
+        }
+        return response;
     }
+    // A version-1 client expects its own version back; its requests are plain solves.
+    let mut response = answer(request, cancel, on_event);
+    response.protocol = request.protocol;
+    response
+}
 
+fn answer(request: &SolveRequest, cancel: &AtomicBool, mut on_event: impl FnMut(Event)) -> SolveResponse {
     let started = Instant::now();
     let mut emit = |phase: Phase| {
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -64,6 +76,10 @@ pub fn run_request(request: &SolveRequest, cancel: &AtomicBool, mut on_event: im
     }
     if let Err(message) = solve::check_supported(&problem) {
         return SolveResponse::failure(ErrorKind::UnsupportedModel, message);
+    }
+
+    if request.mode == Mode::Probe {
+        return run_probe(&problem, request, cancel, &mut emit);
     }
 
     let extra = option_pairs(&request.options);
@@ -96,6 +112,28 @@ pub fn run_request(request: &SolveRequest, cancel: &AtomicBool, mut on_event: im
     SolveResponse::success(outcome(&problem, &result, infeasibility, request.include_log.then(|| log_tail(&log))))
 }
 
+/// A probe request: root triage instead of a solve.
+fn run_probe(problem: &LpProblem, request: &SolveRequest, cancel: &AtomicBool, emit: &mut impl FnMut(Phase)) -> SolveResponse {
+    let options = &request.options;
+    let params = ProbeParams {
+        time_limit: options.time_limit,
+        threads: options.threads,
+        presolve: options.presolve.map(crate::protocol::Presolve::as_str),
+        max_nodes: options.mip_max_nodes.unwrap_or(0),
+    };
+    let probed = probe_problem(problem, &params, solver_id(), cancel, &mut |stage| {
+        emit(match stage {
+            ProbeStage::Presolve => Phase::Building,
+            ProbeStage::Relaxation | ProbeStage::Root | ProbeStage::Search => Phase::Solving,
+        });
+    });
+    match probed {
+        Ok(outcome) => SolveResponse::success_probe(outcome),
+        Err(ProbeError::Unsupported(message)) => SolveResponse::failure(ErrorKind::UnsupportedModel, message),
+        Err(ProbeError::Failed(message)) => SolveResponse::failure(ErrorKind::SolverFailed, message),
+    }
+}
+
 /// The `HiGHS` options a request's [`SolveOptions`] set.
 fn option_pairs(options: &SolveOptions) -> Vec<(&'static str, String)> {
     let mut pairs = Vec::new();
@@ -110,6 +148,9 @@ fn option_pairs(options: &SolveOptions) -> Vec<(&'static str, String)> {
     }
     if let Some(threads) = options.threads {
         pairs.push(("threads", threads.to_string()));
+    }
+    if let Some(nodes) = options.mip_max_nodes {
+        pairs.push(("mip_max_nodes", nodes.to_string()));
     }
     pairs
 }
@@ -292,7 +333,7 @@ fn outcome(problem: &LpProblem, result: &SolveResult, infeasibility: Option<Infe
     }
 }
 
-const _: () = assert!(PROTOCOL_VERSION == 1, "the response shapes above are protocol 1");
+const _: () = assert!(PROTOCOL_VERSION == 2, "the response shapes above are protocol 2");
 
 #[cfg(test)]
 mod tests {
@@ -315,6 +356,20 @@ mod tests {
     fn outcome_of(response: SolveResponse) -> SolveOutcome {
         response.validate().expect("a consistent response");
         response.result.unwrap_or_else(|| panic!("expected a successful response, got {:?}", response.error))
+    }
+
+    #[test]
+    fn a_rejected_version_one_request_is_answered_in_version_one() {
+        let mut request = SolveRequest::new(Format::Lp, KNAPSACK);
+        request.protocol = MIN_PROTOCOL_VERSION;
+        request.options.time_limit = Some(-1.0);
+        let (response, _) = run_with(&request);
+        assert_eq!(response.protocol, MIN_PROTOCOL_VERSION);
+        assert_eq!(response.error.expect("an error").kind, ErrorKind::Protocol);
+
+        request.protocol = PROTOCOL_VERSION + 1;
+        let (response, _) = run_with(&request);
+        assert_eq!(response.protocol, PROTOCOL_VERSION, "an unsupported version gets the helper's own");
     }
 
     #[test]
@@ -363,6 +418,7 @@ mod tests {
             mip_rel_gap: Some(0.5),
             presolve: Some(crate::protocol::Presolve::Off),
             threads: Some(1),
+            mip_max_nodes: None,
         };
         assert_eq!(outcome_of(run_with(&request).0).status, "Optimal");
     }
@@ -431,6 +487,52 @@ mod tests {
         let problem = LpProblem::parse(INFEASIBLE_MIP).expect("parses");
         assert!(diagnose(&problem, &AtomicBool::new(true), &mut notes).is_none());
         assert!(notes.contains("cancelled"), "the failure is recorded: {notes}");
+    }
+
+    const PROBE_MODEL: &str = "Minimize\n obj: 100 y1 + 100 y2 + x1 + x2\nSubject To\n demand: x1 + x2 >= 50\n link1: x1 - 1000 y1 <= 0\n link2: x2 - 1000 y2 <= 0\nBinary\n y1 y2\nEnd";
+
+    fn probe_request(text: &str) -> SolveRequest {
+        let mut request = SolveRequest::new(Format::Lp, text);
+        request.mode = Mode::Probe;
+        request
+    }
+
+    #[test]
+    fn a_probe_request_answers_with_a_probe_body_and_phases() {
+        let (response, phases) = run_with(&probe_request(PROBE_MODEL));
+        response.validate().expect("a consistent response");
+        assert!(response.result.is_none(), "a probe is not a solve");
+        let probe = response.probe.expect("a probe body");
+        assert!((probe.measured.root_bound.expect("root bound") - 55.0).abs() < 1e-6);
+        assert_eq!(probe.measured.integer_columns, 2);
+        assert_eq!(phases.first(), Some(&Phase::Parsing));
+        assert!(phases.contains(&Phase::Solving), "{phases:?}");
+        assert!(!phases.contains(&Phase::Extracting), "a probe extracts no solution");
+    }
+
+    #[test]
+    fn a_probe_refuses_an_indicator_row_with_a_clear_error() {
+        let indicator = "Minimize\n obj: x\nSubject To\n c1: x >= 1\n ind: b = 1 -> x >= 2\nBinary\n b\nEnd";
+        let (response, _) = run_with(&probe_request(indicator));
+        let error = response.error.expect("indicator constraints are refused");
+        assert_eq!(error.kind, ErrorKind::UnsupportedModel);
+        assert!(error.message.contains("indicator constraint 'ind'"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_probe_of_a_continuous_model_is_unsupported_not_a_panic() {
+        let (response, _) = run_with(&probe_request(KNAPSACK));
+        let error = response.error.expect("nothing to probe");
+        assert_eq!(error.kind, ErrorKind::UnsupportedModel);
+        assert!(error.message.contains("no integer"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_cancelled_probe_fails_instead_of_reporting_a_partial_root() {
+        let response = run_request(&probe_request(PROBE_MODEL), &AtomicBool::new(true), |_| {});
+        let error = response.error.expect("cancelled");
+        assert_eq!(error.kind, ErrorKind::SolverFailed);
+        assert!(error.message.contains("cancelled"), "{}", error.message);
     }
 
     #[test]
