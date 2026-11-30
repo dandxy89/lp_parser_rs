@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use lp_highs::protocol::{
-    Diagnose, ErrorKind, Format, HelperInfo, MAX_REQUEST_BYTES, MIN_PROTOCOL_VERSION, Mode, PROTOCOL_VERSION, Phase, SolveOptions,
-    SolveOutcome, SolveRequest, SolveResponse,
+    Diagnose, ErrorKind, Format, HelperInfo, MAX_REQUEST_BYTES, MIN_PROTOCOL_VERSION, Mode, PROBE_SOLVES, PROTOCOL_VERSION, Phase,
+    SolveOptions, SolveOutcome, SolveRequest, SolveResponse,
 };
 use lp_parser_rs::LpProblem;
 use ls_types::Uri;
@@ -217,10 +217,12 @@ pub fn build_request(text: &str, params: &Params, settings: &SolverSettings) -> 
     Ok(request)
 }
 
-/// Wall-clock limit for the helper: its time limit plus a grace period.
+/// Wall-clock limit for the helper: its time limit plus a grace period. A
+/// probe's limit applies to each of its [`PROBE_SOLVES`] stages.
 #[must_use]
 pub fn hard_limit(request: &SolveRequest) -> Duration {
-    let seconds = request.options.time_limit.unwrap_or(0.0).clamp(0.0, MAX_LIMIT_SECONDS);
+    let solves = if request.mode == Mode::Probe { f64::from(PROBE_SOLVES) } else { 1.0 };
+    let seconds = (request.options.time_limit.unwrap_or(0.0) * solves).clamp(0.0, MAX_LIMIT_SECONDS);
     Duration::from_secs_f64(seconds) + HARD_LIMIT_GRACE
 }
 
@@ -575,6 +577,14 @@ mod tests {
         assert_eq!(hard_limit(&request), Duration::from_secs(15));
         request.options.time_limit = Some(f64::MAX);
         assert_eq!(hard_limit(&request), Duration::from_secs(604_800) + HARD_LIMIT_GRACE);
+
+        request.options.time_limit = Some(5.0);
+        request.mode = Mode::Probe;
+        assert_eq!(
+            hard_limit(&request),
+            Duration::from_secs(5 * u64::from(PROBE_SOLVES)) + HARD_LIMIT_GRACE,
+            "a probe runs several time-limited stages"
+        );
     }
 
     #[test]

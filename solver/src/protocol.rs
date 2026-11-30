@@ -31,6 +31,14 @@ pub const PROBE_PROTOCOL_VERSION: u32 = 2;
 /// Largest request the helper reads from stdin (512 MiB).
 pub const MAX_REQUEST_BYTES: usize = 512 * 1024 * 1024;
 
+/// Wall-clock limit, in seconds, of each solve a probe runs when a request
+/// names none. A probe runs up to [`PROBE_SOLVES`] stages under it.
+pub const DEFAULT_PROBE_TIME_LIMIT: f64 = 30.0;
+
+/// Most time-limited stages one probe runs: the presolve, the LP relaxation, the
+/// root, and the search.
+pub const PROBE_SOLVES: u32 = 4;
+
 /// Largest solver log tail a response carries (1 MiB).
 pub const MAX_LOG_BYTES: usize = 1024 * 1024;
 

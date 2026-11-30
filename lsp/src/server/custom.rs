@@ -21,7 +21,7 @@ use tower_lsp_server::{Bounded, Cancellable, ClientSocket, LspService, OngoingPr
 
 use super::{Backend, read, write};
 use crate::requests::solve::{self, SolverSettings, SolverStatus, phase_name};
-use crate::requests::{Cancel, CancelOnDrop, DocumentRef, PROGRESS_ROWS, RequestError, Source, diff, explain, graph, matrix, model};
+use crate::requests::{Cancel, CancelOnDrop, DocumentRef, PROGRESS_ROWS, RequestError, Source, diff, explain, graph, matrix, model, probe};
 use crate::solution::Solution;
 use crate::workspace;
 
@@ -38,6 +38,7 @@ pub fn service() -> (LspService<Backend>, ClientSocket) {
         .custom_method("lp/matrix", Backend::lp_matrix)
         .custom_method("lp/diff", Backend::lp_diff)
         .custom_method("lp/solve", Backend::lp_solve)
+        .custom_method("lp/probe", Backend::lp_probe)
         .custom_method("lp/solverInfo", Backend::lp_solver_info)
         // tower-lsp-server does not route the client's progress cancellation.
         .custom_method("window/workDoneProgress/cancel", Backend::work_done_progress_cancel)
@@ -304,6 +305,91 @@ impl Backend {
         outcome.map_err(Error::from)
     }
 
+    async fn lp_probe(&self, params: probe::Params) -> Result<Value> {
+        let cancel = Cancel::new();
+        let guard = CancelOnDrop(cancel.clone());
+        let this = self.clone();
+        let task = tokio::spawn(async move { this.probe(params, cancel).await });
+        let outcome = task.await.map_err(|e| internal("probe", &e))?;
+        drop(guard);
+        outcome.map_err(Error::from)
+    }
+
+    /// One probe: run the helper in probe mode and return what it measured.
+    /// Unlike a solve it is neither stored nor does it supersede anything.
+    async fn probe(&self, params: probe::Params, cancel: Cancel) -> std::result::Result<Value, RequestError> {
+        let uri = params.target.text_document.uri.clone();
+        let doc = self.document(&uri).ok_or_else(|| RequestError::invalid(format!("unknown document {}", uri.as_str())))?;
+        let version = self.open_version(&uri);
+        let _registration = params.target.work_done_token.as_ref().map(|t| self.register_token(t, &cancel));
+        let progress = match &params.target.work_done_token {
+            Some(token) => {
+                let name = uri.as_str().rsplit('/').next().unwrap_or("model");
+                Some(self.client.progress(token.clone(), format!("Probing {name}")).with_cancel_button().begin().await)
+            }
+            None => None,
+        };
+        let result = self.probe_with_progress(&params, &doc, &uri, &cancel, progress.as_ref()).await;
+        if let Some(progress) = progress {
+            progress.finish().await;
+        }
+        let outcome = result?;
+        cancel.check()?;
+        Ok(probe::result_json(&DocumentRef::new(&uri, version), &outcome))
+    }
+
+    async fn probe_with_progress(
+        &self,
+        params: &probe::Params,
+        doc: &Arc<crate::document::Document>,
+        uri: &Uri,
+        cancel: &Cancel,
+        progress: Option<&OngoingProgress<Unbounded, Cancellable>>,
+    ) -> std::result::Result<lp_highs::protocol::ProbeOutcome, RequestError> {
+        cancel.check()?;
+        let helper = self.available_helper().await?;
+        let settings = read(&self.state.solver_settings).clone();
+        let request = {
+            let (doc, params) = (Arc::clone(doc), params.clone());
+            self.blocking(move || probe::build_request(&doc.text, &params, &settings)).await?
+        };
+        cancel.check()?;
+        probe::outcome(self.run_with_progress(&helper, &request, uri, cancel, progress).await?)
+    }
+
+    /// The helper found at startup, looked for again when there was none: it may have been installed since.
+    async fn available_helper(&self) -> std::result::Result<solve::Helper, RequestError> {
+        let mut status = read(&self.state.solver).clone();
+        if !status.is_available() {
+            status = self.refresh_solver().await;
+        }
+        status.helper().cloned()
+    }
+
+    /// Run the helper on `request`, reporting each phase it enters to `progress`.
+    async fn run_with_progress(
+        &self,
+        helper: &solve::Helper,
+        request: &lp_highs::protocol::SolveRequest,
+        uri: &Uri,
+        cancel: &Cancel,
+        progress: Option<&OngoingProgress<Unbounded, Cancellable>>,
+    ) -> std::result::Result<lp_highs::protocol::SolveResponse, RequestError> {
+        let (events, mut received) = mpsc::unbounded_channel();
+        let forward = async {
+            while let Some((phase, elapsed_ms)) = received.recv().await {
+                if let Some(progress) = progress {
+                    #[expect(clippy::cast_precision_loss, reason = "a progress message")]
+                    let seconds = elapsed_ms as f64 / 1000.0;
+                    progress.report_with_message(format!("{} ({seconds:.1} s)", phase_name(phase)), Some(true)).await;
+                }
+            }
+        };
+        let cwd = solve::working_directory(uri);
+        let (response, ()) = tokio::join!(solve::run_helper(helper, request, cwd, cancel, events), forward);
+        response
+    }
+
     /// One solve: supersede any earlier solve of the document, run the helper,
     /// store and announce the result.
     async fn solve(&self, params: solve::Params, cancel: Cancel) -> std::result::Result<Value, RequestError> {
@@ -350,12 +436,7 @@ impl Backend {
         progress: Option<&OngoingProgress<Unbounded, Cancellable>>,
     ) -> std::result::Result<(Value, Solution), RequestError> {
         cancel.check()?;
-        let mut status = read(&self.state.solver).clone();
-        if !status.is_available() {
-            // The helper may have been installed since the last probe.
-            status = self.refresh_solver().await;
-        }
-        let helper = status.helper()?.clone();
+        let helper = self.available_helper().await?;
         let settings = read(&self.state.solver_settings).clone();
 
         let (source, request) = {
@@ -369,19 +450,7 @@ impl Backend {
         };
         cancel.check()?;
 
-        let (events, mut received) = mpsc::unbounded_channel();
-        let forward = async {
-            while let Some((phase, elapsed_ms)) = received.recv().await {
-                if let Some(progress) = progress {
-                    #[expect(clippy::cast_precision_loss, reason = "a progress message")]
-                    let seconds = elapsed_ms as f64 / 1000.0;
-                    progress.report_with_message(format!("{} ({seconds:.1} s)", phase_name(phase)), Some(true)).await;
-                }
-            }
-        };
-        let cwd = solve::working_directory(uri);
-        let (response, ()) = tokio::join!(solve::run_helper(&helper, &request, cwd, cancel, events), forward);
-        let outcome = solve::outcome(response?)?;
+        let outcome = solve::outcome(self.run_with_progress(&helper, &request, uri, cancel, progress).await?)?;
 
         let document = DocumentRef::new(uri, version);
         let doc = Arc::clone(doc);

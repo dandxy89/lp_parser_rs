@@ -30,13 +30,10 @@ use lp_parser_rs::problem::LpProblem;
 
 use crate::presolve::{HighsPresolveReport, PresolveLimits, presolve_built};
 use crate::protocol::{
-    Certainty, FractionalFamily, PresolveSummary, ProbeMeasured, ProbeOutcome, ProbeSearch, ProbeTimings, ProbeVerdict, SolverId,
-    VerdictCode,
+    Certainty, DEFAULT_PROBE_TIME_LIMIT, FractionalFamily, PresolveSummary, ProbeMeasured, ProbeOutcome, ProbeSearch, ProbeTimings,
+    ProbeVerdict, SolverId, VerdictCode,
 };
 use crate::solve::{BuiltModel, build_highs_model, pass_model, primary_objective_constant, register_cancel, sorted_variable_ids};
-
-/// Wall-clock limit per solve when the caller names none.
-pub const DEFAULT_TIME_LIMIT: f64 = 30.0;
 
 /// Most families a report lists.
 const MAX_FAMILIES: usize = 20;
@@ -63,7 +60,7 @@ const SOLUTION_FEASIBLE: i64 = 2;
 /// What the caller may set.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ProbeParams<'a> {
-    /// Wall-clock limit per solve, in seconds ([`DEFAULT_TIME_LIMIT`] when `None`).
+    /// Wall-clock limit per stage, in seconds ([`DEFAULT_PROBE_TIME_LIMIT`] when `None`).
     pub time_limit: Option<f64>,
     pub threads: Option<u32>,
     /// `HiGHS`'s `presolve` option.
@@ -124,7 +121,7 @@ pub fn probe_problem(
     debug_assert!(!problem.variables.is_empty(), "cannot probe a model with no variables");
     let integer_columns = integer_column_flags(problem)?;
     let constant = primary_objective_constant(problem);
-    let limit = params.time_limit.unwrap_or(DEFAULT_TIME_LIMIT);
+    let limit = params.time_limit.unwrap_or(DEFAULT_PROBE_TIME_LIMIT);
     debug_assert!(limit.is_finite() && limit >= 0.0, "the time limit was validated at the protocol boundary");
 
     let mut notes = Vec::new();
