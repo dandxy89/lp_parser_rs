@@ -226,11 +226,12 @@ Over SSH or inside tmux (`SSH_TTY` or `TMUX` set), yanks go through the terminal
 | `H`     | (in the `P` picker) Log what HiGHS's own presolve removes from the file  |
 | `D`     | Diagnostics: why the solve is slow, and which rows/variables to blame |
 | `B`     | Solve profile: the model under several HiGHS configurations        |
+| `O`     | MIP probe: relaxation bound, bound after cuts, incumbent and fractional columns at the root |
 | `U`     | Unbounded ray: which variables run away                             |
 | `I`     | Irreducible infeasible subsystem: a minimal conflicting set         |
 | `R`     | Ranging: how far each objective coefficient and row activity can move before the basis changes |
 
-`B`, `U`, `I` and `R` run on a background thread; any key other than a scroll key closes the pane (cancelling a run in progress), and `w` writes the finished report to `<stem>_solve_profile.txt`, `<stem>_unbounded_ray.txt`, `<stem>_iis.txt` or `<stem>_ranging.txt`, where `<stem>` is file 1's name without its extension.
+`B`, `O`, `U`, `I` and `R` run on a background thread; any key other than a scroll key closes the pane (cancelling a run in progress), and `w` writes the finished report to `<stem>_solve_profile.txt`, `<stem>_unbounded_ray.txt`, `<stem>_iis.txt` or `<stem>_ranging.txt`, where `<stem>` is file 1's name without its extension.
 
 **Export**
 
@@ -416,15 +417,23 @@ basis through this binding). The pane says so on screen. Solver telemetry is par
 every field is optional, so a format change leaves a gap rather than breaking the pane. Without a solve the pane still
 shows the structural tables and says there is no solve to judge.
 
-## Model queries (`B`, `U`, `I`, `R`)
+## Model queries (`B`, `O`, `U`, `I`, `R`)
 
 These run on the baseline model (file 1) on a background thread and open a scrollable report.
 
 - `B`, solve profile: solves the model under six configurations one after another (HiGHS defaults, presolve off, dual
   simplex, primal simplex, interior point, and our rewrite followed by a default solve) and tabulates time, iterations
   and objective. They run sequentially because parallel solves would compete for the cores and distort the times being
-  compared. Each preset after the first is capped at ten times the baseline's time (at least 10 s), and a preset that
-  reaches a different objective is flagged.
+  compared. The baseline is capped at 300 s, and each preset after it at ten times the baseline's time (at least 10 s,
+  never above 300 s). A preset that reaches a different objective is flagged; a baseline that hits its cap is shown as
+  such and the other rows are not compared against it. The presets are the same for a MIP as for an LP, so on a MIP use
+  `O` instead.
+- `O`, MIP probe: for a model with integer columns, what HiGHS sees at the root. *Measured* figures (presolve's
+  reductions, the LP relaxation's bound, the bound after the root's cuts, the incumbent the root heuristics found, and the
+  fractional integer columns grouped by name family) are kept apart from a *heuristic reading* of them (a large gap after
+  cuts suggests loose big-M coefficients; no incumbent suggests a primal problem). It needs at least one integer or
+  binary column; semi-continuous columns and indicator or quadratic constructs are refused. The probe runs up to
+  four stages (a presolve, the LP relaxation, the root, and a search when nodes are allowed), each limited to 30 s. Closing the pane cancels them.
 - `U`, unbounded ray: for an unbounded model, the variables with a non-zero component in HiGHS's ray of unboundedness.
 - `I`, irreducible infeasible subsystem: a set of constraints and bounds that cannot all hold, and none of whose proper
   subsets is infeasible. This is a different question from `e` in the solver overlay, which finds the cheapest set of

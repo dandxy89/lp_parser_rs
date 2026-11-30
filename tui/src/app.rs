@@ -1797,6 +1797,7 @@ impl App {
     /// typing but takes the constraint's new RHS, closing if it is gone. The
     /// jumplist records entries by name, so it survives as is.
     fn discard_model_derived_state(&mut self) {
+        self.analysis.cancel();
         self.analysis = AnalysisState::Idle;
         self.receive_analysis = None;
         self.pane_job = None;
@@ -2382,7 +2383,7 @@ mod tests {
         let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
         let pane = || ScrollPane { lines: Vec::new(), scroll: 0, export: None };
         let (_sender, receiver) = mpsc::channel();
-        app.analysis = AnalysisState::Running { label: "Ranging", started: Instant::now() };
+        app.analysis = AnalysisState::Running { label: "Ranging", started: Instant::now(), cancel: Arc::default() };
         app.receive_analysis = Some(receiver);
         app.diagnostics = Some(pane());
         app.presolve_log = Some(pane());

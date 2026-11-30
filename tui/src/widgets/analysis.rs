@@ -29,7 +29,7 @@ pub fn draw_analysis(frame: &mut ratatui::Frame, area: Rect, app: &mut crate::ap
     // the whole screen, since the value is in comparing rows against each other.
     let (popup, lines, title, scroll) = match &mut app.analysis {
         AnalysisState::Idle => return,
-        AnalysisState::Running { label, started } => {
+        AnalysisState::Running { label, started, .. } => {
             let elapsed = started.elapsed();
             let lines = vec![
                 Line::from(""),
