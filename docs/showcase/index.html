@@ -239,7 +239,8 @@ body.overview #dots, body.overview #more { display: none; }
   <ul class="ticks">
     <li><strong>40+ stable codes</strong> in four categories: structural, numerical, mathematical, performance. A stable code means CI filters and editor settings keep working across releases</li>
     <li>One call: <code>problem.diagnostics()</code> in Rust, <code>parser.diagnostics()</code> in Python; the language server publishes the same findings as editor diagnostics</li>
-    <li>Per-code severity overrides, thresholds and a per-code cap, so one noisy check cannot bury the rest</li>
+    <li>Per-code severity overrides, thresholds and a per-code cap, so one noisy check cannot bury the rest; when a cap truncates a code, the first finding of each name family is still kept</li>
+    <li><strong>MIP findings</strong> from a few rounds of bound propagation: <code>big-m-loose</code> (with a suggested tighter M), <code>big-m-unbounded</code>, <code>big-m-integrality-leak</code>, <code>weak-aggregated-link</code>, <code>binary-fixed-by-propagation</code>, <code>row-redundant-after-propagation</code>, <code>wide-integer-domain</code>. They name what is loose, not what costs the hour</li>
   </ul>
   <aside class="notes">This is the engine behind the Problems panel and the VS Code Analysis view. The CLI analyze command uses the original issue detector; lp_diff's D pane is a separate conditioning analysis tied to a solve (see the TUI slides).</aside>
 </section>
@@ -607,7 +608,7 @@ command = <span class="s">"lp-lsp"</span></pre>
     <div class="card"><h3>Model Explorer</h3>
       <ul class="ticks"><li>Objectives, constraints, variables grouped by type, and special rows: indicator, quadratic, SOS, lazy, user cuts</li><li>Expand a constraint for its coefficients, a variable for the rows that use it</li><li>Click anything to jump to its source; filter by name from the toolbar</li><li>Tooltips show <code>\ @description</code> comments</li></ul></div>
     <div class="card"><h3>Analysis</h3>
-      <ul class="ticks"><li>Every diagnostic grouped by category, then by code</li><li><strong>Find Similar Constraints</strong>: duplicate and proportional rows for the one under the cursor, or the whole model</li><li>Heuristics, categories and thresholds are <code>lp.analysis.*</code> settings</li><li>Status bar: variables, constraints and whether there are errors</li></ul></div>
+      <ul class="ticks"><li>Every diagnostic grouped by category, then by code; for a MIP, the structure census leads the performance group</li><li><strong>Find Similar Constraints</strong>: duplicate and proportional rows for the one under the cursor, or the whole model</li><li>Heuristics, categories and thresholds are <code>lp.analysis.*</code> settings</li><li>Status bar: variables, constraints and whether there are errors</li></ul></div>
   </div>
   <aside class="notes">Open a model with a few hundred rows and show how quickly you get from "what uses this variable" to the line that does.</aside>
 </section>
@@ -639,6 +640,7 @@ command = <span class="s">"lp-lsp"</span></pre>
         <li><strong>Solve Model</strong> (<code>Cmd/Ctrl+Alt+Enter</code>): status, objective, activities, slack, duals and binding rows in a results panel</li>
         <li>Solution values appear as <strong>hover text and inlay hints</strong> on the variables themselves</li>
         <li><strong>Diagnose Infeasibility</strong>: an infeasibility tree pointing at the rows and bounds in conflict</li>
+        <li><strong>Probe MIP Root</strong>: presolve, relaxation bound, bound after cuts, incumbent and fractional columns as a Markdown report</li>
         <li><strong>Explain Constraint / Variable</strong> (<code>Cmd/Ctrl+Alt+E</code>): terms, bounds, activity range, related rows and diagnostics in the model's own terms</li>
         <li><em>Solve</em> on the objective and <em>Explain</em> on each named constraint as code lenses</li>
       </ul>
@@ -681,13 +683,14 @@ command = <span class="s">"lp-lsp"</span></pre>
         <li><strong>HiGHS</strong> solve of any parsed LP or MPS model, with <code>highs.opt</code> support</li>
         <li><strong>Infeasibility</strong>: elastic relaxation shows what to relax; an IIS gives the minimal conflicting set</li>
         <li><strong>Queries</strong>: unbounded rays and ranging</li>
+        <li><strong>Probe</strong> (protocol 2): root triage of a MIP, measured figures kept apart from heuristic verdicts</li>
         <li>Progress as JSON lines on stderr: <code>parsing</code>, <code>building</code>, <code>solving</code>, <code>extracting</code>, <code>diagnosing</code></li>
         <li>Killing the process cancels the solve entirely</li>
         <li>A <code>protocol</code> module with no C++ and no parser, for clients that only need the wire format</li>
       </ul>
     </div>
     <div class="card"><h3>Who uses it</h3>
-      <p><strong>lp_diff</strong> links it for <code>S</code>, <code>E</code>, <code>e</code>, <code>I</code>, <code>U</code> and <code>R</code>.</p>
+      <p><strong>lp_diff</strong> links it for <code>S</code>, <code>E</code>, <code>e</code>, <code>I</code>, <code>U</code>, <code>R</code> and <code>O</code>.</p>
       <p><strong>lp-lsp</strong> spawns the helper for <code>lp/solve</code>, so the editor survives a solver crash.</p>
       <p><strong>You</strong> can pipe JSON to it from any language.</p>
       <pre style="margin-top:.8em">cargo install --locked lp-highs

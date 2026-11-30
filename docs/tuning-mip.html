@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tuning MIP models: loose big-M and the root probe · lp_parser_rs</title>
+<meta name="description" content="A worked unit-commitment example: use lp_parser_rs's static MIP findings to spot a loose big-M, tighten it, and measure the effect at the root with the solver probe. Includes what the findings cannot tell you.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/tuning-mip.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/tuning-mip.html">
+<meta property="og:title" content="Tuning MIP models: loose big-M and the root probe">
+<meta property="og:description" content="A worked unit-commitment example: use lp_parser_rs's static MIP findings to spot a loose big-M, tighten it, and measure the effect at the root with the solver probe. Includes what the findings cannot tell you.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Tuning MIP models: loose big-M and the root probe">
+<meta name="twitter:description" content="A worked unit-commitment example: use lp_parser_rs's static MIP findings to spot a loose big-M, tighten it, and measure the effect at the root with the solver probe. Includes what the findings cannot tell you.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/tuning-mip.html#article",
+      "headline": "Tuning MIP models: find a loose big-M, tighten it, probe the root",
+      "description": "A worked unit-commitment example: use lp_parser_rs's static MIP findings to spot a loose big-M, tighten it, and measure the effect at the root with the solver probe. Includes what the findings cannot tell you.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/tuning-mip.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Tuning MIP models", "item": "https://dandxy89.github.io/lp_parser_rs/tuning-mip.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="index.html#library">Library</a>
+      <a href="index.html#cli">CLI</a>
+      <a href="tui.html">TUI</a>
+      <a href="index.html#lsp">LSP</a>
+      <a href="index.html#python">Python</a>
+      <a href="index.html#install">Install</a>
+      <a href="tuning-mip.html" aria-current="page">Tuning MIPs</a>
+      <a href="showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← back to overview</a>
+      <p class="eyebrow">\* worked example *\</p>
+      <h1>Tuning a MIP,<span class="line2">from a loose big-M to the root.</span></h1>
+      <p class="sub">A unit-commitment model where every generator is linked to its on/off switch by a big-M of 2000.
+        The static findings point at the rows, a one-number edit tightens them, and the root probe measures what that
+        bought. Along the way: what none of these tools can tell you.</p>
+      <div class="badges">
+        <span><b>needs</b> integer columns</span>
+        <span><b>solver</b> HiGHS</span>
+      </div>
+    </div>
+    <pre aria-label="The unit-commitment model"><code><span class="c">\* uc.lp: three units, switch u_g *\</span>
+<span class="k">Minimize</span>
+ <span class="n">cost</span>: <span class="v">30</span> <span class="n">p_1</span> + <span class="v">32</span> <span class="n">p_2</span> + <span class="v">35</span> <span class="n">p_3</span>
+  + <span class="v">500</span> <span class="n">u_1</span> + <span class="v">450</span> <span class="n">u_2</span> + <span class="v">400</span> <span class="n">u_3</span>
+<span class="k">Subject To</span>
+ <span class="n">demand</span>: <span class="n">p_1</span> + <span class="n">p_2</span> + <span class="n">p_3</span> <span class="op">&gt;=</span> <span class="v">600</span>
+ <span class="n">cap_1</span>: <span class="n">p_1</span> - <span class="v">2000</span> <span class="n">u_1</span> <span class="op">&lt;=</span> <span class="v">0</span>
+ <span class="n">cap_2</span>: <span class="n">p_2</span> - <span class="v">2000</span> <span class="n">u_2</span> <span class="op">&lt;=</span> <span class="v">0</span>
+ <span class="n">cap_3</span>: <span class="n">p_3</span> - <span class="v">2000</span> <span class="n">u_3</span> <span class="op">&lt;=</span> <span class="v">0</span>
+<span class="k">Bounds</span>
+ <span class="v">0</span> <span class="op">&lt;=</span> <span class="n">p_1</span> <span class="op">&lt;=</span> <span class="v">300</span>
+ <span class="v">0</span> <span class="op">&lt;=</span> <span class="n">p_2</span> <span class="op">&lt;=</span> <span class="v">250</span>
+ <span class="v">0</span> <span class="op">&lt;=</span> <span class="n">p_3</span> <span class="op">&lt;=</span> <span class="v">200</span>
+<span class="k">Binary</span>
+ <span class="n">u_1</span> <span class="n">u_2</span> <span class="n">u_3</span>
+<span class="k">End</span></code></pre>
+  </div>
+</header>
+
+<section id="find">
+  <div class="wrap">
+    <p class="sec-label">Step 1</p>
+    <h2>Find the loose big-M</h2>
+    <p class="lead">Each <code>cap_g</code> row says <em>output is at most M when the unit is on, and zero when it is
+      off</em>. M only has to be as large as the unit can ever produce, and the bounds already say that: 300, 250 and
+      200. Anything larger is slack the LP relaxation can exploit.</p>
+    <p>The language server, <code>parse_lp</code> and the library's <code>diagnostics()</code> report this as
+      <code>big-m-loose</code> (category performance, severity info, certainty proven):</p>
+
+<pre class="tty"><code><span class="hdr">big-m-loose</span>
+  Big-M row 'cap_1' uses M = 2000 but the bounds only need 300 (6.7x tighter)
+  Big-M row 'cap_2' uses M = 2000 but the bounds only need 250 (8x tighter)
+  Big-M row 'cap_3' uses M = 2000 but the bounds only need 200 (10x tighter)
+  <span class="dim">suggestion: coefficient of u_1 in cap_1, currently -2000, proposed -300</span></code></pre>
+
+    <p>The finding is <em>proven</em> in the narrow sense that, given the declared bounds and a few rounds of bound
+      propagation, no larger M is ever needed. Only rows that look like big-M (a binary switching a row on or off, with
+      a coefficient well above what the rest of the row can reach) are examined. The reporting threshold is
+      <code>bigMMinRatio</code> (default 2), and <code>propagationRounds</code> (default 3; 0 uses only the bounds
+      written in the file) controls how far implied bounds are chased.</p>
+
+    <div class="note"><b>These findings say what is loose, not what costs the hour.</b> A loose M is a candidate. Whether
+      it is why the solve is slow, or whether presolve and cuts already repair it, is something only a solve can show.
+      The same applies to <code>big-m-unbounded</code> (M cannot be checked because a variable has no finite bound),
+      <code>big-m-integrality-leak</code> (M times the integrality tolerance is large enough to matter),
+      <code>weak-aggregated-link</code> and <code>wide-integer-domain</code>; the last three are heuristic, a rule of
+      thumb rather than a proof.</div>
+  </div>
+</section>
+
+<section id="tighten">
+  <div class="wrap">
+    <p class="sec-label">Step 2</p>
+    <h2>Tighten it</h2>
+    <p class="lead">In an editor, the quick fix <em>Tighten M for `u_1` to 300</em> makes the edit. By hand or from
+      a script, the suggestion gives the coefficient to change.</p>
+
+<pre><code> <span class="n">cap_1</span>: <span class="n">p_1</span> - <span class="v">300</span> <span class="n">u_1</span> <span class="op">&lt;=</span> <span class="v">0</span>
+ <span class="n">cap_2</span>: <span class="n">p_2</span> - <span class="v">250</span> <span class="n">u_2</span> <span class="op">&lt;=</span> <span class="v">0</span>
+ <span class="n">cap_3</span>: <span class="n">p_3</span> - <span class="v">200</span> <span class="n">u_3</span> <span class="op">&lt;=</span> <span class="v">0</span></code></pre>
+
+    <p>The edit is only as good as the bounds. If <code>p_1 &lt;= 300</code> is itself a guess, the tighter M
+      silently cuts off real solutions, so the check belongs to whoever knows the plant. The fix touches the
+      coefficient and never the right-hand side. It is also offered only where the switch relaxes the row at 1, since
+      the other orientation would need the right-hand side to move.</p>
+  </div>
+</section>
+
+<section id="probe">
+  <div class="wrap">
+    <p class="sec-label">Step 3</p>
+    <h2>Probe the root</h2>
+    <p class="lead">The probe solves the LP relaxation, then the MIP with a node limit of one, and reports what the
+      root looked like. Run it from <kbd>O</kbd> in <code>lp_diff</code>, <em>LP: Probe MIP Root</em> in VS Code
+      (a Markdown report), the <code>lp/probe</code> request, or <code>lp-highs solve</code> with
+      <code>"mode": "probe"</code>.</p>
+
+    <p>On the two versions of the model, measured with <code>lp-highs</code> (HiGHS 1.15):</p>
+    <div class="tablewrap"><table>
+      <tr><th></th><th>M = 2000</th><th>M tightened</th></tr>
+      <tr><td>LP relaxation bound</td><td>18,891.25</td><td>19,800</td></tr>
+      <tr><td>Gap to the optimum (20,100)</td><td>6.0%</td><td>1.5%</td></tr>
+      <tr><td>Bound after the root's cuts</td><td>20,100</td><td>20,100</td></tr>
+      <tr><td>Fractional switches at the relaxation</td><td>3 of 3 (<code>u</code>)</td><td>1 of 3 (<code>u</code>)</td></tr>
+    </table></div>
+
+    <p>The tightened model starts the search from a better bound and with fewer switches to resolve. That is the whole
+      effect of the edit.</p>
+
+    <div class="note"><b>On this model, HiGHS repairs the loose M by itself.</b> Both versions close the gap after cuts
+      and the probe's heuristic reading is empty. That is the honest outcome for a toy, and the useful lesson: the
+      relaxation bound and the bound after cuts are measurements, but a loose M that cuts can fix at the root may still
+      hurt on a model large enough that the root is not the bottleneck. When the root does hurt, the probe's verdicts
+      (<em>weak bound</em> for a large gap after cuts, <em>no incumbent</em>, and <em>symmetry</em> after a search past the root with
+      <code>mipMaxNodes</code>) point back at the static findings. They are rules of thumb, labelled
+      <code>heuristic</code> in the output, and not diagnoses.</div>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <p class="sec-label">Limits</p>
+    <h2>What to keep in mind</h2>
+    <ul>
+      <li><strong>Static findings read the file, not a solve.</strong> They cannot see branching behaviour, cuts or
+        symmetry.</li>
+      <li><strong>The probe is a root, not a run.</strong> It runs up to four stages (a presolve, the relaxation, the root and, when
+        nodes are allowed, a search), each limited to 30 s unless the request sets <code>timeLimit</code>. Closing the TUI pane or cancelling <code>lp/probe</code> interrupts it.</li>
+      <li><strong>Models the probe refuses:</strong> no integer column, semi-continuous columns, and indicator or
+        quadratic constructs.</li>
+      <li><strong>Protocol 2.</strong> Probing needs protocol 2. An older <code>lp-highs</code> (protocol 1) still
+        solves from a newer server, but cannot probe: upgrade it to use the probe.</li>
+      <li><strong>Findings are capped.</strong> <code>maxPerCode</code> truncates a noisy code, but the first
+        finding of each generated name family (<code>cap_1</code> ... <code>cap_500</code>) is kept (up to <code>maxPerCode</code> further findings) so every family stays visible.</li>
+    </ul>
+    <p style="margin-top:1.4rem;">Reference: <a href="index.html#lsp">language server</a>, <a href="tui.html#answers">TUI panes</a>
+      and the <a href="https://github.com/dandxy89/lp_parser_rs/blob/main/solver/README.md">solver protocol</a>.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="index.html">overview</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="assets/site.js"></script>
+</body>
+</html>
