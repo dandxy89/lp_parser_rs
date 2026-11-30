@@ -297,6 +297,14 @@ for finding in parser.diagnostics():
 parser.diagnostics({"maxPerCode": 50, "thresholds": {"largeRhsThreshold": 1e6}})
 ```
 
+Models with integer variables also get MIP structure findings (`mip-structure-summary`,
+`big-m-loose`, `big-m-unbounded`, `big-m-integrality-leak`, `weak-aggregated-link`,
+`binary-fixed-by-propagation`, `row-redundant-after-propagation`, `wide-integer-domain`).
+A finding that names a coefficient edit carries `suggestion`
+(`{"coefficientOf", "current", "proposed"}`). Tune them with `bigMMinRatio`,
+`integralityTolerance` and `propagationRounds`. `big-m-integrality-leak`, `weak-aggregated-link`
+and `wide-integer-domain` have certainty `"heuristic"`; the rest are `"proven"`.
+
 ## CSV export
 
 ```python

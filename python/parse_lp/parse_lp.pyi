@@ -1,6 +1,8 @@
 import os
 from typing import Any, Literal, TypeAlias, TypedDict
 
+from typing_extensions import NotRequired
+
 # All three subclass RuntimeError, so existing `except RuntimeError` handlers
 # keep working.
 class LpParseError(RuntimeError):
@@ -154,6 +156,11 @@ class DiagnosticSubject(TypedDict):
 class RelatedDiagnosticSubject(DiagnosticSubject):
     note: str
 
+class DiagnosticSuggestion(TypedDict):
+    coefficientOf: str
+    current: float
+    proposed: float
+
 class ModelDiagnostic(TypedDict):
     code: str
     severity: DiagnosticSeverity
@@ -163,6 +170,7 @@ class ModelDiagnostic(TypedDict):
     explanation: str | None
     subject: DiagnosticSubject | None
     related: list[RelatedDiagnosticSubject]
+    suggestion: NotRequired[DiagnosticSuggestion]
 
 class DiagnosticThresholds(TypedDict, total=False):
     largeCoefficientThreshold: float
@@ -176,6 +184,9 @@ class DiagnosticsConfig(TypedDict, total=False):
     equalityTolerance: float
     rhsCoefficientRatioThreshold: float
     maxPerCode: int
+    bigMMinRatio: float
+    integralityTolerance: float
+    propagationRounds: int
 
 class LpParser:
     """A parsed LP or MPS problem that can be inspected, edited and written back out.
@@ -526,14 +537,18 @@ class LpParser:
         `category`, a `certainty` (`"proven"` follows from the model as
         written, `"heuristic"` is a smell), a `message`, an optional
         `explanation`, a `subject` naming the entity concerned (`None` for
-        problem-wide findings) and `related` entities. Positions are not
+        problem-wide findings) and `related` entities. Findings that name a
+        coefficient edit (such as `"big-m-loose"`) also carry `suggestion`:
+        `{"coefficientOf", "current", "proposed"}`. Positions are not
         reported: names only.
 
         `config` uses the camelCase names of the Rust `DiagnosticsConfig`;
         omitted keys keep their defaults.
 
         Raises `LpInvalidValueError` for an unknown key or an invalid value
-        (a negative or non-finite tolerance, or `maxPerCode` of 0).
+        (a negative or non-finite tolerance, `maxPerCode` of 0, `bigMMinRatio`
+        below 1, `integralityTolerance` outside (0, 1) or `propagationRounds`
+        above 100).
         """
 
     def analyze(
