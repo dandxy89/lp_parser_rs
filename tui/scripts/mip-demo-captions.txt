@@ -1,0 +1,16 @@
+# start_seconds,end_seconds,caption (one line, about 60 characters).
+# Times are on the finished video; the script burns each into the bottom margin.
+0.3,5.2,A unit-commitment MIP: binaries u and s, continuous p
+5.6,9.0,v: the source editor. Gutter marks flag the model findings
+9.2,13.1,big-m-loose: M = 1000 but the bounds only need 400 (2.5x)
+13.3,16.8,:actions offers the tighter M as a one-key fix
+17.0,19.4,Applied: M = 400 and one finding clears (buffer only)
+19.5,21.3,Undone. The file on disk is never written
+21.6,25.4,big-m-unbounded: q has no upper bound, M cannot be checked
+25.7,30.2,big-m-integrality-leak: M = 1e7 against a 1e-6 tolerance
+30.6,35.2,weak-aggregated-link: one row ties a, b, c to one binary
+35.8,40.2,wide-integer-domain: g spans 0 to 100000
+40.8,46.6,O: root probe. Root bound, incumbent, fractional u and v
+48.0,52.9,Now a larger model: 10 plants, 30 loads, big-M links
+53.3,60.6,O: 14.5% gap after cuts; heuristic verdict WeakBound
+61.0,67.0,B: profile sweep, baseline capped, presets budgeted from it
