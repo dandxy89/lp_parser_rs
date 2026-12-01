@@ -526,7 +526,7 @@
             "performance": {
               "type": "boolean",
               "default": true,
-              "description": "Notes about the analysis itself, such as truncation."
+              "description": "Findings that cost solve time (big-M, weak links, wide integers) and notes about the analysis itself."
             }
           },
           "markdownDescription": "Which categories of model diagnostics are published. A code listed in `lp.analysis.severityOverrides` is published regardless."
@@ -946,6 +946,86 @@
                 "off"
               ]
             },
+            "mip-structure-summary": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "big-m-loose": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "big-m-unbounded": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "big-m-integrality-leak": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "weak-aggregated-link": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "binary-fixed-by-propagation": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "row-redundant-after-propagation": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
+            "wide-integer-domain": {
+              "type": "string",
+              "enum": [
+                "error",
+                "warning",
+                "information",
+                "hint",
+                "off"
+              ]
+            },
             "diagnostics-truncated": {
               "type": "string",
               "enum": [
@@ -982,6 +1062,26 @@
           "default": 1000,
           "minimum": 1,
           "description": "Diagnostics published per code before the rest are summarised."
+        },
+        "lp.analysis.bigMMinRatio": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "Smallest ratio of a big-M coefficient to its tightest valid value that is reported as loose."
+        },
+        "lp.analysis.integralityTolerance": {
+          "type": "number",
+          "default": 0.000001,
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1,
+          "description": "The solver's integrality tolerance, used to judge whether a big-M value leaks."
+        },
+        "lp.analysis.propagationRounds": {
+          "type": "integer",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Rounds of bound propagation the MIP checks run. 0 uses only the bounds written in the file."
         },
         "lp.solver.path": {
           "type": "string",

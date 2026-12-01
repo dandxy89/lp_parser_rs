@@ -4,3 +4,7 @@ expression: text
 ---
 [INFO] singleton-row: Constraint 'X27' has one term and is really the bound X22 <= 500
 [INFO] row-redundant-by-bounds: Constraint 'X05' always holds given the variable bounds
+[INFO] mip-structure-summary: MIP structure: 1 binary and 3 general integer variables; 27 rows (1 knapsack, 8 precedence, 18 other)
+[INFO] row-redundant-after-propagation: Constraint 'X40' always holds once the other rows are propagated through the variable bounds
+[INFO] row-redundant-after-propagation: Constraint 'X50' always holds once the other rows are propagated through the variable bounds
+[INFO] wide-integer-domain: Integer variable 'X32' ranges over [0, +inf]

@@ -8,3 +8,5 @@ expression: text
 [INFO] singleton-row: Constraint 'CON1' has one term and is really the bound V1 >= 0
 [INFO] singleton-row: Constraint 'CON2' has one term and is really the bound V2 >= 2
 [INFO] singleton-row: Constraint 'CON3' has one term and is really the bound V3 <= 2.5
+[INFO] mip-structure-summary: MIP structure: 1 binary and 1 general integer variables; 4 rows (4 other)
+[INFO] wide-integer-domain: Integer variable 'V4' ranges over [6, +inf]

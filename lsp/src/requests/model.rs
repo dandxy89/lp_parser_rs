@@ -1,6 +1,6 @@
 //! `lp/model`: the Model Explorer's view of a document.
 
-use lp_parser_rs::analysis::IssueSeverity;
+use lp_parser_rs::analysis::{IssueSeverity, MipStructure};
 use lp_parser_rs::model::{Constraint, SOSType};
 use lp_parser_rs::{LpProblem, NameId};
 use ls_types as lsp;
@@ -95,6 +95,9 @@ pub struct Summary {
     pub variables_by_kind: std::collections::BTreeMap<&'static str, usize>,
     pub constraints_by_kind: std::collections::BTreeMap<&'static str, usize>,
     pub diagnostics: DiagnosticCounts,
+    /// Census of integer variables and row classes; absent without integer variables.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mip: Option<MipStructure>,
 }
 
 /// Diagnostics per severity.
@@ -453,6 +456,7 @@ fn summary(source: &Source, settings: &AnalysisSettings, cancel: &Cancel) -> std
         }
     }
     cancel.check()?;
+    let mip = problem.mip_structure(&settings.diagnostics_config()).map_err(|e| RequestError::Internal(e.to_string()))?;
     let diagnostics = Analysis::new(source, settings, cancel)?;
     let (constraints, variables) = (problem.constraints.len(), problem.variables.len());
     #[expect(clippy::cast_precision_loss, reason = "counts far below 2^53")]
@@ -474,6 +478,7 @@ fn summary(source: &Source, settings: &AnalysisSettings, cancel: &Cancel) -> std
             warning: diagnostics.count(IssueSeverity::Warning),
             info: diagnostics.count(IssueSeverity::Info),
         },
+        mip,
     })
 }
 
@@ -528,6 +533,19 @@ mod tests {
         assert_eq!(x["usage"], json!({ "objectives": 1, "constraints": 3, "quadratic": 0 }));
         assert_eq!((x["unused"].clone(), x["free"].clone()), (json!(false), json!(false)));
         assert_eq!(result["truncated"], json!({ "objectives": false, "constraints": false, "variables": false }));
+    }
+
+    #[test]
+    fn mip_models_report_their_structure_and_continuous_ones_do_not() {
+        let mip = run("Minimize\n obj: p + u\nSubject To\n link: p - 100 u <= 0\n cap: p <= 40\nBinary\n u\nEnd\n", &params());
+        assert_eq!(
+            mip["summary"]["mip"],
+            json!({ "binaryVariables": 1, "integerVariables": 0, "rows": [
+                { "class": "variable upper bound", "count": 1 }, { "class": "other", "count": 1 }
+            ] })
+        );
+        let lp = run("Minimize\n obj: x\nSubject To\n c: x >= 1\nEnd\n", &params());
+        assert!(lp["summary"].get("mip").is_none());
     }
 
     #[test]

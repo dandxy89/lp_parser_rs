@@ -24,7 +24,7 @@ Prebuilt binaries are on the [releases page](https://github.com/dandxy89/lp_pars
 - Commands (palette category LP): *Analyse Model*, *Convert to MPS*, *Convert from MPS*, *Show Model Statistics*, *Find Similar Constraints*, *Export Model Report*, *Restart Language Server*
 - **LP activity bar view** (needs a server that advertises `lp/model`):
   - *Model Explorer*: objectives, constraints, variables grouped by type, and special rows (indicator, quadratic, SOS, lazy and user cuts), each with counts. Expand a constraint for its coefficients or a variable for the rows that use it; click any entry to jump to its source. The toolbar filters by name.
-  - *Analysis*: model diagnostics grouped by category, then by code.
+  - *Analysis*: model diagnostics grouped by category, then by code. For a mixed-integer model the *Performance* group opens with the MIP structure (integer variables and row classes) followed by the big-M, link and domain findings, each with a "Tighten M" quick fix where one applies.
   - *Find Similar Constraints* (palette, or the LP editor context menu): lists the duplicate and proportional rows the server reported, for the constraint under the cursor or else the whole model, and jumps to the row you pick. It shows the last published analysis, and the `lp.analysis` settings can hide these findings.
 - Hover, the Model Explorer tooltips and the explain view show `\ @description` comments written above an entry.
 - The status bar shows model size (variables, constraints) and validity (no errors) for the active LP file.
@@ -67,7 +67,8 @@ New to LP files? Open *Help: Get Started* and choose "Get started with LP files"
 | `lp.analysis.smallCoefficientThreshold` | `1e-9` | Flag smaller non-zero coefficients |
 | `lp.analysis.coefficientRatioThreshold` | `1e6` | Flag a larger max/min coefficient ratio |
 | `lp.analysis.feasibilityTolerance` / `equalityTolerance` | `1e-6` / `1e-9` | Bound and row violations, and coefficient equality |
-| `lp.analysis.maxPerCode` | `1000` | Diagnostics published per code before the rest are summarised |
+| `lp.analysis.maxPerCode` | `1000` | Diagnostics published per code before the rest are summarised (the first finding of each name family is kept) |
+| `lp.analysis.bigMMinRatio` / `integralityTolerance` / `propagationRounds` | `2` / `1e-6` / `3` | Big-M looseness ratio to report, the solver integrality tolerance, and rounds of bound propagation behind the MIP findings |
 | `lp.solver.path` | empty | Path of the `lp-highs` helper; empty searches next to the server, then `PATH` |
 | `lp.solver.timeLimit` | `60` | Wall-clock limit for one solve, in seconds |
 | `lp.solution.inlayHints` | `true` | Show solution values as inlay hints after a solve |

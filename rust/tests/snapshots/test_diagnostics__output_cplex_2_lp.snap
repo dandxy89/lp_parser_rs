@@ -50,3 +50,5 @@ expression: text
 [INFO] rows-form-range: Constraints 'C28' and 'C29' together bound the same terms between 0 and 3
 [INFO] rows-form-range: Constraints 'C31' and 'C32' together bound the same terms between 0 and 3
 [INFO] rows-form-range: Constraints 'C35' and 'C36' together bound the same terms between 0 and 80082
+[INFO] mip-structure-summary: MIP structure: 0 binary and 10 general integer variables; 36 rows (3 knapsack, 33 other)
+[INFO] wide-integer-domain: Integer variable 'X9' ranges over [0, 80082]

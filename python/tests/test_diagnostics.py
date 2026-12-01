@@ -9,6 +9,10 @@ from parse_lp import LpInvalidValueError, LpParser
 if TYPE_CHECKING:
     from parse_lp.parse_lp import DiagnosticsConfig, DiagnosticSubject, ModelDiagnostic
 
+MIP_LP = (
+    "Minimize\n obj: p + u\nSubject To\n cap: p + q <= 400\n link: p - 1000 u <= 0\n need: p >= 10\nBinary\n u\nEnd\n"
+)
+
 CODES = {
     "invalid-bounds",
     "duplicate-row",
@@ -143,6 +147,36 @@ class TestChecks:
             "rows-form-range",
             "row-redundant-by-bounds",
         }
+
+
+class TestMip:
+    def test_loose_big_m_carries_a_suggestion(self) -> None:
+        (finding,) = [f for f in diagnose(MIP_LP) if f["code"] == "big-m-loose"]
+        assert finding["category"] == "performance"
+        assert finding["certainty"] == "proven"
+        assert subject_of(finding)["name"] == "link"
+        assert finding["suggestion"] == {"coefficientOf": "u", "current": -1000.0, "proposed": -400.0}
+
+    def test_summary_is_problem_wide(self) -> None:
+        (finding,) = [f for f in diagnose(MIP_LP) if f["code"] == "mip-structure-summary"]
+        assert finding["subject"] is None
+        assert "suggestion" not in finding
+
+    def test_continuous_models_have_no_mip_findings(self) -> None:
+        lp = "Minimize\n obj: x\nSubject To\n c1: x + y >= 2\nEnd\n"
+        assert not [f for f in diagnose(lp) if f["category"] == "performance"]
+
+    def test_propagation_rounds_config(self) -> None:
+        findings = diagnose(MIP_LP, {"propagationRounds": 0})
+        assert "big-m-loose" not in codes(findings)
+
+    @pytest.mark.parametrize(
+        "config",
+        [{"bigMMinRatio": 0.5}, {"integralityTolerance": 0.0}, {"propagationRounds": 1000}],
+    )
+    def test_invalid_mip_config_is_rejected(self, config: DiagnosticsConfig) -> None:
+        with pytest.raises(LpInvalidValueError):
+            diagnose(MIP_LP, config)
 
 
 class TestConfig:

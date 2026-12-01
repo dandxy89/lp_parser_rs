@@ -41,25 +41,18 @@
 //! wrote, whichever rules ran.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
+use lp_parser_rs::analysis::propagate::{
+    self, EPS, RowActivity, Tighten, bounded_above, bounded_below, effective_box, is_semi, narrow_box, row_terms,
+};
 use lp_parser_rs::interner::NameId;
 use lp_parser_rs::model::{Coefficient, ComparisonOp, Constraint, Sense, Variable, VariableBounds, VariableKind};
 use lp_parser_rs::problem::LpProblem;
 
 use crate::format::plural;
 use crate::solver::{SolveResult, primary_objective_coefficients, variable_bounds};
-
-/// Absolute tolerance for treating a coefficient as zero and for comparing a
-/// row activity against its right-hand side.
-const EPS: f64 = 1e-9;
-
-/// Relative improvement a derived bound must beat before it replaces the
-/// current one. Without it, propagation on a continuous model can inch towards
-/// a limit by ever-smaller steps and never reach the fixpoint.
-const MIN_TIGHTENING: f64 = 1e-7;
 
 /// Hard cap on fixpoint iterations. Rules only ever narrow bounds and drop
 /// rows, so they converge on their own; this bounds the worst case.
@@ -564,144 +557,6 @@ pub fn presolve(problem: &LpProblem, rules: RuleSet) -> (LpProblem, PresolveStat
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-/// The smallest box containing every value `var` can take, as `(lower, upper)`.
-///
-/// For an ordinary column that is the box `HiGHS` sees. A semi-continuous or
-/// semi-integer column may also sit at zero outside its bounds, so its box is
-/// widened to include zero — the activity rules need a range that really does
-/// contain every value, or they call a satisfiable row infeasible.
-fn effective_box(problem: &LpProblem, var: NameId) -> (f64, f64) {
-    let variable = problem.variables.get(&var);
-    let (_, lower, upper) = variable_bounds(variable);
-    if variable.is_some_and(|v| v.kind.is_semi()) {
-        return (lower.min(0.0), upper.max(0.0));
-    }
-    (lower, upper)
-}
-
-/// Whether `var` is semi-continuous or semi-integer.
-///
-/// No rule may rewrite such a column's bounds, fix it, or drop a row on the
-/// strength of a bound it would have to carry: its domain is `{0} ∪ [l, u]`,
-/// so a bound written into `[l, u]` still lets it escape to zero, and `l = u`
-/// does not fix it.
-fn is_semi(problem: &LpProblem, var: NameId) -> bool {
-    problem.variables.get(&var).is_some_and(|v| v.kind.is_semi())
-}
-
-/// Collapse a row's coefficients into `(variable, coefficient)` terms: repeated
-/// variables are summed, and terms that are numerically zero or reference an
-/// unknown variable are dropped.
-///
-/// Insertion order is preserved so the activity sums below are reproducible
-/// across runs — a `HashMap` iteration order would make the rewrite
-/// non-deterministic in the last bits.
-fn row_terms(problem: &LpProblem, coefficients: &[Coefficient]) -> Vec<(NameId, f64)> {
-    let mut index: HashMap<NameId, usize> = HashMap::with_capacity(coefficients.len());
-    let mut terms: Vec<(NameId, f64)> = Vec::with_capacity(coefficients.len());
-    for coefficient in coefficients {
-        if !problem.variables.contains_key(&coefficient.name) {
-            continue;
-        }
-        match index.entry(coefficient.name) {
-            Entry::Occupied(slot) => terms[*slot.get()].1 += coefficient.value,
-            Entry::Vacant(slot) => {
-                slot.insert(terms.len());
-                terms.push((coefficient.name, coefficient.value));
-            }
-        }
-    }
-    terms.retain(|(_, value)| value.abs() > EPS);
-    terms
-}
-
-/// A running activity sum that counts infinite contributions separately, so the
-/// residual "everything except term j" stays well defined when some other term
-/// is unbounded.
-///
-/// Every contribution to a minimum activity is either finite or `-inf`, and
-/// every contribution to a maximum activity is either finite or `+inf`, so the
-/// infinities never cancel and a plain count is enough.
-#[derive(Debug, Clone, Copy, Default)]
-struct Activity {
-    finite: f64,
-    infinities: usize,
-}
-
-impl Activity {
-    fn add(&mut self, value: f64) {
-        debug_assert!(!value.is_nan(), "activity contribution must not be NaN");
-        if value.is_infinite() {
-            self.infinities += 1;
-        } else {
-            self.finite += value;
-        }
-    }
-
-    /// The sum, or `None` when an unbounded term makes it infinite.
-    const fn total(self) -> Option<f64> {
-        if self.infinities == 0 { Some(self.finite) } else { None }
-    }
-
-    /// The sum excluding one previously added contribution, or `None` when the
-    /// remainder is still infinite.
-    fn without(self, value: f64) -> Option<f64> {
-        let (finite, infinities) =
-            if value.is_infinite() { (self.finite, self.infinities - 1) } else { (self.finite - value, self.infinities) };
-        if infinities == 0 { Some(finite) } else { None }
-    }
-}
-
-/// This term's contribution to the row's minimum and maximum activity.
-fn contributions(problem: &LpProblem, var: NameId, coefficient: f64) -> (f64, f64) {
-    debug_assert!(coefficient.abs() > EPS, "zero terms are dropped by row_terms");
-    let (lower, upper) = effective_box(problem, var);
-    if coefficient > 0.0 { (coefficient * lower, coefficient * upper) } else { (coefficient * upper, coefficient * lower) }
-}
-
-/// Minimum and maximum activity of a row over the current variable box.
-fn row_activities(problem: &LpProblem, terms: &[(NameId, f64)]) -> (Activity, Activity) {
-    let mut min = Activity::default();
-    let mut max = Activity::default();
-    for &(var, coefficient) in terms {
-        let (low, high) = contributions(problem, var, coefficient);
-        debug_assert!(low != f64::INFINITY, "a minimum-activity contribution is never +inf");
-        debug_assert!(high != f64::NEG_INFINITY, "a maximum-activity contribution is never -inf");
-        min.add(low);
-        max.add(high);
-    }
-    (min, max)
-}
-
-/// Whether the row is bounded above by its right-hand side (`<=` or `=`).
-const fn bounded_above(operator: ComparisonOp) -> bool {
-    matches!(operator, ComparisonOp::LT | ComparisonOp::LTE | ComparisonOp::EQ)
-}
-
-/// Whether the row is bounded below by its right-hand side (`>=` or `=`).
-const fn bounded_below(operator: ComparisonOp) -> bool {
-    matches!(operator, ComparisonOp::GT | ComparisonOp::GTE | ComparisonOp::EQ)
-}
-
-/// Result of intersecting a derived bound into a variable's current box.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tighten {
-    Unchanged,
-    Tightened,
-    Infeasible,
-}
-
-/// Whether `new` is a strict enough improvement on `old` to be worth storing.
-fn is_tighter(old: f64, new: f64) -> bool {
-    if !new.is_finite() {
-        return false;
-    }
-    if !old.is_finite() {
-        return true;
-    }
-    (new - old).abs() > MIN_TIGHTENING * (1.0 + old.abs())
-}
-
 /// Intersect `lower`/`upper` into `var`'s box. Bounds only ever narrow, which
 /// is what guarantees the fixpoint loop terminates.
 ///
@@ -714,14 +569,9 @@ fn tighten(problem: &mut LpProblem, var: NameId, lower: Option<f64>, upper: Opti
         return Tighten::Unchanged;
     }
     let (old_lower, old_upper) = effective_box(problem, var);
-    let new_lower = lower.map_or(old_lower, |value| old_lower.max(value));
-    let new_upper = upper.map_or(old_upper, |value| old_upper.min(value));
-
-    if new_lower > new_upper + EPS {
-        return Tighten::Infeasible;
-    }
-    if !is_tighter(old_lower, new_lower) && !is_tighter(old_upper, new_upper) {
-        return Tighten::Unchanged;
+    let (outcome, (new_lower, new_upper)) = narrow_box((old_lower, old_upper), lower, upper);
+    if outcome != Tighten::Tightened {
+        return outcome;
     }
     let Some(variable) = problem.variables.get_mut(&var) else {
         return Tighten::Unchanged;
@@ -837,92 +687,17 @@ fn singleton_to_bound(problem: &mut LpProblem, pass: &mut Pass<'_>, infeasible: 
     remove_rows(problem, &doomed);
 }
 
-/// Derive implied bounds from each row's activity range.
-///
-/// For `sum a_j x_j <= rhs`, the tightest any single term can be is
-/// `a_j x_j <= rhs - min(rest)`, which turns into a bound on `x_j`. The mirror
-/// argument on maximum activity handles `>=`; an equality gives both.
+/// Derive implied bounds from each row's activity range (see
+/// [`propagate::implied_bounds`]) and intersect them into the boxes.
 fn bound_propagation(problem: &mut LpProblem, pass: &mut Pass<'_>, infeasible: &mut Option<String>) {
-    let mut updates = Vec::new();
-
-    for constraint in problem.constraints.values() {
-        let Constraint::Standard { coefficients, operator, rhs, .. } = constraint else {
-            continue;
-        };
-        let terms = row_terms(problem, coefficients);
-        // One-term rows are exactly the singleton rule's job.
-        if terms.len() < 2 {
-            continue;
-        }
-        let (min, max) = row_activities(problem, &terms);
-
-        for &(var, coefficient) in &terms {
-            let (min_contribution, max_contribution) = contributions(problem, var, coefficient);
-            // A semi column still contributes to the others' bounds (over its
-            // widened box), but never receives one.
-            if is_semi(problem, var) {
-                continue;
-            }
-
-            if bounded_above(*operator)
-                && let Some(rest) = min.without(min_contribution)
-            {
-                let bound = (rhs - rest) / coefficient;
-                if coefficient > 0.0 {
-                    updates.push((var, None, Some(bound)));
-                } else {
-                    updates.push((var, Some(bound), None));
-                }
-            }
-            if bounded_below(*operator)
-                && let Some(rest) = max.without(max_contribution)
-            {
-                let bound = (rhs - rest) / coefficient;
-                if coefficient > 0.0 {
-                    updates.push((var, Some(bound), None));
-                } else {
-                    updates.push((var, None, Some(bound)));
-                }
-            }
-        }
-    }
-
+    let domains = propagate::Domains::from_problem(problem);
+    let updates = propagate::implied_bounds(problem, &domains);
     apply_bounds(problem, &updates, pass, infeasible, "propagate");
-}
-
-/// An integer variable's bound rounded inwards with `round` (`ceil` for a
-/// lower bound, `floor` for an upper), or `None` when it is already integral.
-///
-/// A bound within [`EPS`] (relative to its magnitude) of an integer is taken to
-/// be that integer: `2.9999999999999996` is float noise for `3`, and flooring
-/// it to `2` would cut off a feasible point. `outward` (`-1.0` for a lower
-/// bound, `+1.0` for an upper) nudges the value away from the interior by that
-/// tolerance before rounding.
-fn rounded_bound(value: f64, round: fn(f64) -> f64, outward: f64) -> Option<f64> {
-    debug_assert!((outward.abs() - 1.0).abs() < f64::EPSILON, "outward must be a unit direction");
-    if !value.is_finite() {
-        return None;
-    }
-    let rounded = round(value + outward * EPS * value.abs().max(1.0));
-    debug_assert!(rounded.fract() == 0.0, "a rounded bound is integral");
-    (rounded - value != 0.0).then_some(rounded)
 }
 
 /// Round fractional bounds on integer variables inwards.
 fn integer_rounding(problem: &mut LpProblem, pass: &mut Pass<'_>, infeasible: &mut Option<String>) {
-    let mut updates = Vec::new();
-
-    for (var_id, variable) in &problem.variables {
-        if !variable.kind.is_integer() {
-            continue;
-        }
-        // An absent bound is the solver's implicit 0 / +inf, both already integral.
-        let lower = variable.bounds.lower.and_then(|value| rounded_bound(value, f64::ceil, -1.0));
-        let upper = variable.bounds.upper.and_then(|value| rounded_bound(value, f64::floor, 1.0));
-        if lower.is_some() || upper.is_some() {
-            updates.push((*var_id, lower, upper));
-        }
-    }
+    let updates = propagate::integer_roundings(problem);
 
     // Rounding must land even when it is smaller than the propagation
     // threshold, so it is applied directly rather than through `tighten`.
@@ -967,7 +742,7 @@ fn redundant_rows(problem: &mut LpProblem, pass: &mut Pass<'_>, infeasible: &mut
         if terms.is_empty() {
             continue;
         }
-        let (min, max) = row_activities(problem, &terms);
+        let RowActivity { min, max, .. } = propagate::row_activity(&terms, |var| effective_box(problem, var));
         let (above, below) = (bounded_above(*operator), bounded_below(*operator));
 
         // No point in the box satisfies the row.

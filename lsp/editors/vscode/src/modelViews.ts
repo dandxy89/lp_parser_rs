@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { AnalysisDiagnostic, AnalysisNode, groupByCategory, readDiagnosticData } from './pure/analysis';
 import { ExplorerNode, ModelExplorer } from './pure/explorer';
-import type { LspRange, ModelClient } from './pure/modelTypes';
+import type { LspRange, MipStructure, ModelClient } from './pure/modelTypes';
 import type { LpStatusBar } from './statusBar';
 
 const REFRESH_DELAY_MS = 300;
@@ -62,12 +62,19 @@ class AnalysisProvider implements vscode.TreeDataProvider<AnalysisNode> {
   readonly onDidChangeTreeData = this.emitter.event;
   private tree: readonly AnalysisNode[] = [];
   private uri: string | undefined;
+  private structure: MipStructure | undefined;
 
   refresh(): void {
     const uri = activeLpUri();
     this.uri = uri?.toString();
-    this.tree = uri === undefined ? [] : groupByCategory(collectDiagnostics(uri));
+    this.tree = uri === undefined ? [] : groupByCategory(collectDiagnostics(uri), this.structure);
     this.emitter.fire(undefined);
+  }
+
+  /** The census for the active document, from `lp/model`; `undefined` clears it. Rebuilds the tree. */
+  setStructure(structure: MipStructure | undefined): void {
+    this.structure = structure;
+    this.refresh();
   }
 
   getTreeItem(node: AnalysisNode): vscode.TreeItem {
@@ -144,6 +151,7 @@ export function registerModelViews(
     const generation = ++statsGeneration;
     if (uri === undefined) {
       statusBar.setStats(undefined);
+      analysisProvider.setStructure(undefined);
       return;
     }
     try {
@@ -154,12 +162,14 @@ export function registerModelViews(
           constraints: result.summary.constraints,
           variables: result.summary.variables,
         });
+        analysisProvider.setStructure(result.summary.mip);
       }
     } catch (error) {
       // The server may be starting or lack lp/model; the status bar falls back to counts only.
       log(`lp/model summary failed: ${error instanceof Error ? error.message : String(error)}`);
       if (generation === statsGeneration) {
         statusBar.setStats(undefined);
+        analysisProvider.setStructure(undefined);
       }
     }
   };

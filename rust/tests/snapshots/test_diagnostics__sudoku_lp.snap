@@ -33,3 +33,4 @@ expression: text
 [INFO] singleton-row: Constraint '_C351' has one term and is really the bound Choice_1_5_9 = 1
 [INFO] singleton-row: Constraint '_C352' has one term and is really the bound Choice_6_6_9 = 1
 [INFO] singleton-row: Constraint '_C353' has one term and is really the bound Choice_5_8_9 = 1
+[INFO] mip-structure-summary: MIP structure: 729 binary and 0 general integer variables; 353 rows (324 set partitioning, 29 other)

@@ -693,12 +693,15 @@ impl LpParser {
     /// `category`, `certainty` (`"proven"` or `"heuristic"`), `message`,
     /// `explanation` (a string or `None`), `subject` (`{kind, name, variable,
     /// site}` or `None` for problem-wide findings) and `related` (a list of
-    /// `{kind, name, variable, site, note}`). The list is sorted: errors first,
-    /// then warnings, then info.
+    /// `{kind, name, variable, site, note}`), plus `suggestion`
+    /// (`{coefficientOf, current, proposed}`) on findings that name a
+    /// coefficient edit, such as `big-m-loose`. The list is sorted: errors
+    /// first, then warnings, then info.
     ///
     /// `config` is an optional dict using the camelCase names of
     /// `DiagnosticsConfig`: `feasibilityTolerance`, `equalityTolerance`,
-    /// `rhsCoefficientRatioThreshold`, `maxPerCode` and `thresholds` (a dict
+    /// `rhsCoefficientRatioThreshold`, `maxPerCode`, `bigMMinRatio`,
+    /// `integralityTolerance`, `propagationRounds` and `thresholds` (a dict
     /// with `largeCoefficientThreshold`, `smallCoefficientThreshold`,
     /// `largeRhsThreshold` and `coefficientRatioThreshold`).
     ///
@@ -966,8 +969,16 @@ fn issues_to_list<'py>(py: Python<'py>, issues: &[lp_parser_rs::analysis::Analys
 }
 
 /// Keys accepted in the `config` dict of `LpParser.diagnostics`.
-const DIAGNOSTICS_KEYS: [&str; 5] =
-    ["thresholds", "feasibilityTolerance", "equalityTolerance", "rhsCoefficientRatioThreshold", "maxPerCode"];
+const DIAGNOSTICS_KEYS: [&str; 8] = [
+    "thresholds",
+    "feasibilityTolerance",
+    "equalityTolerance",
+    "rhsCoefficientRatioThreshold",
+    "maxPerCode",
+    "bigMMinRatio",
+    "integralityTolerance",
+    "propagationRounds",
+];
 const THRESHOLD_KEYS: [&str; 4] =
     ["largeCoefficientThreshold", "smallCoefficientThreshold", "largeRhsThreshold", "coefficientRatioThreshold"];
 
@@ -1028,6 +1039,13 @@ fn diagnostic_to_dict<'py>(py: Python<'py>, diagnostic: &ModelDiagnostic) -> PyR
         related.append(entry)?;
     }
     dict.set_item("related", related)?;
+    if let Some(suggestion) = &diagnostic.suggestion {
+        let entry = PyDict::new(py);
+        entry.set_item("coefficientOf", &suggestion.coefficient_of)?;
+        entry.set_item("current", suggestion.current)?;
+        entry.set_item("proposed", suggestion.proposed)?;
+        dict.set_item("suggestion", entry)?;
+    }
     Ok(dict)
 }
 

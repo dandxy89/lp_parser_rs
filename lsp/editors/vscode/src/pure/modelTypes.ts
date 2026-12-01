@@ -21,6 +21,16 @@ export interface ModelSummary {
   readonly variablesByKind: Readonly<Record<string, number>>;
   readonly constraintsByKind: Readonly<Record<string, number>>;
   readonly diagnostics: { readonly error: number; readonly warning: number; readonly info: number };
+  /** Census of integer variables and row classes; absent for a model without integer variables. */
+  readonly mip?: MipStructure;
+}
+
+/** The mix of integer variables and row classes in a mixed-integer model. */
+export interface MipStructure {
+  readonly binaryVariables: number;
+  readonly integerVariables: number;
+  /** Ordinary rows by class (`set packing`, `big-M`, `knapsack`, ...); classes with no rows are omitted. */
+  readonly rows: readonly { readonly class: string; readonly count: number }[];
 }
 
 export interface ObjectiveItem {

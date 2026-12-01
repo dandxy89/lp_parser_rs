@@ -1,4 +1,4 @@
-import type { LspRange } from './modelTypes';
+import type { LspRange, MipStructure } from './modelTypes';
 
 /** A published diagnostic reduced to what the analysis view needs. */
 export interface AnalysisDiagnostic {
@@ -14,7 +14,7 @@ export interface AnalysisDiagnostic {
 
 export interface AnalysisNode {
   readonly id: string;
-  readonly kind: 'category' | 'code' | 'finding';
+  readonly kind: 'category' | 'code' | 'finding' | 'structure';
   readonly label: string;
   readonly description?: string;
   readonly icon: string;
@@ -59,8 +59,10 @@ function categoryRank(category: string): number {
 /**
  * Groups diagnostics by category, then by code. Categories follow the fixed order above, unknown categories
  * sort last alphabetically; codes sort by worst severity, then name; findings sort by position.
+ * A mixed-integer `structure` adds a census node at the top of the Performance group, which is then shown even
+ * when it has no findings.
  */
-export function groupByCategory(diagnostics: readonly AnalysisDiagnostic[]): AnalysisNode[] {
+export function groupByCategory(diagnostics: readonly AnalysisDiagnostic[], structure?: MipStructure): AnalysisNode[] {
   const byCategory = new Map<string, Map<string, AnalysisDiagnostic[]>>();
   for (const diagnostic of diagnostics) {
     const category = diagnostic.category ?? UNCATEGORISED;
@@ -77,6 +79,9 @@ export function groupByCategory(diagnostics: readonly AnalysisDiagnostic[]): Ana
     }
   }
 
+  if (structure !== undefined && !byCategory.has('performance')) {
+    byCategory.set('performance', new Map());
+  }
   const categories = [...byCategory.keys()].sort((a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b));
   return categories.map((category): AnalysisNode => {
     const codes = byCategory.get(category) ?? new Map<string, AnalysisDiagnostic[]>();
@@ -107,6 +112,9 @@ export function groupByCategory(diagnostics: readonly AnalysisDiagnostic[]): Ana
       })
       .sort((a, b) => (a.severity ?? 4) - (b.severity ?? 4) || a.label.localeCompare(b.label));
     const total = codeNodes.reduce((sum, node) => sum + node.children.length, 0);
+    if (category === 'performance' && structure !== undefined) {
+      codeNodes.unshift(structureNode(structure));
+    }
     return {
       id: `category:${category}`,
       kind: 'category',
@@ -116,6 +124,25 @@ export function groupByCategory(diagnostics: readonly AnalysisDiagnostic[]): Ana
       children: codeNodes,
     };
   });
+}
+
+/** The census node: one child per row class. */
+function structureNode(structure: MipStructure): AnalysisNode {
+  return {
+    id: 'structure:mip',
+    kind: 'structure',
+    label: 'MIP structure',
+    description: `${structure.binaryVariables} binary, ${structure.integerVariables} integer`,
+    icon: 'graph',
+    children: structure.rows.map((row) => ({
+      id: `structure:mip:${row.class}`,
+      kind: 'structure' as const,
+      label: row.class,
+      description: String(row.count),
+      icon: 'symbol-field',
+      children: [],
+    })),
+  };
 }
 
 /** Reads `data.category` / `data.certainty` from a diagnostic's opaque `data`; anything else yields `undefined`. */

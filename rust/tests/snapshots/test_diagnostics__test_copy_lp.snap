@@ -15,3 +15,7 @@ expression: text
 [INFO] singleton-row: Constraint 'c1' has one term and is really the bound x1 <= 1
 [INFO] singleton-row: Constraint 'c2b' has one term and is really the bound x2x3x4 = -0.333333
 [INFO] row-redundant-by-bounds: Constraint 'c3' always holds given the variable bounds
+[INFO] mip-structure-summary: MIP structure: 2 binary and 3 general integer variables; 4 rows (4 other)
+[INFO] wide-integer-domain: Integer variable 'x4' ranges over [0, +inf]
+[INFO] wide-integer-domain: Integer variable 'x6' ranges over [0, +inf]
+[INFO] wide-integer-domain: Integer variable 'sdfdfdf' ranges over [0, +inf]
