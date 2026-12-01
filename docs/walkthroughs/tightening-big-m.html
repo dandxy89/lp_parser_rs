@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tightening a loose big-M: from finding to quick fix to re-check · lp_parser_rs</title>
+<meta name="description" content="Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html">
+<meta property="og:title" content="Tightening a loose big-M: from finding to quick fix to re-check">
+<meta property="og:description" content="Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Tightening a loose big-M: from finding to quick fix to re-check">
+<meta name="twitter:description" content="Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html#article",
+      "headline": "Tightening a loose big-M: from finding to quick fix to re-check",
+      "description": "Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "Tightening a loose big-M", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 2 *\</p>
+      <h1>Tightening a loose big-M:<span class="line2">finding, fix, re-check.</span></h1>
+      <p class="sub">Four units linked to their switches by M = 2000. The finding names the number, a script or an editor makes the edit, and the diff and the probe say what it bought.</p>
+    </div>
+    <pre tabindex="0" aria-label="The loop in four commands"><code>lp_parser diagnostics uc_loose.lp --code big-m-loose
+./apply-suggestions.sh uc_loose.lp uc_fixed.lp
+lp_diff --summary uc_loose.lp uc_fixed.lp
+lp-highs probe uc_fixed.lp</code></pre>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <p class="sec-label">The finding</p>
+    <h2>From a loose M to a number</h2>
+
+    <p class="lead">Four units, one period, and every capacity link written with the same M of 2000. Each unit's bound
+      says what it can really produce: 300, 250, 200 and 150 MW. The file is <a href="models/uc_loose.lp" download>uc_loose.lp</a>.</p>
+<pre tabindex="0" aria-label="The fixture uc_loose.lp"><code>\ uc_loose.lp: four units, one period, every capacity link uses M = 2000
+Minimize
+ cost: 30 p_1 + 32 p_2 + 35 p_3 + 41 p_4 + 500 u_1 + 450 u_2 + 400 u_3 + 300 u_4
+Subject To
+ demand: p_1 + p_2 + p_3 + p_4 &gt;= 350
+ cap_1: p_1 - 2000 u_1 &lt;= 0
+ cap_2: p_2 - 2000 u_2 &lt;= 0
+ cap_3: p_3 - 2000 u_3 &lt;= 0
+ cap_4: p_4 - 2000 u_4 &lt;= 0
+ min_1: p_1 - 100 u_1 &gt;= 0
+ min_2: p_2 - 80 u_2 &gt;= 0
+Bounds
+ 0 &lt;= p_1 &lt;= 300
+ 0 &lt;= p_2 &lt;= 250
+ 0 &lt;= p_3 &lt;= 200
+ 0 &lt;= p_4 &lt;= 150
+Binary
+ u_1 u_2 u_3 u_4
+End</code></pre>
+    <p>Ask for the loose big-M findings only. As on the other pages the <code>why:</code> and <code>related:</code>
+      lines are filtered out of the display.</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_loose.lp, big-m-loose only"><code><span class="dim">$ lp_parser diagnostics uc_loose.lp --code big-m-loose | grep -Ev '^    (why|related):'</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_1' uses M = 2000 but the bounds only need 300 (6.7x tighter)
+    subject: Constraint 'cap_1' (variable 'u_1')
+<span class="ok">    suggest: change the coefficient of 'u_1' from -2000 to -300</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_2' uses M = 2000 but the bounds only need 250 (8x tighter)
+    subject: Constraint 'cap_2' (variable 'u_2')
+<span class="ok">    suggest: change the coefficient of 'u_2' from -2000 to -250</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_3' uses M = 2000 but the bounds only need 200 (10x tighter)
+    subject: Constraint 'cap_3' (variable 'u_3')
+<span class="ok">    suggest: change the coefficient of 'u_3' from -2000 to -200</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_4' uses M = 2000 but the bounds only need 150 (13.3x tighter)
+    subject: Constraint 'cap_4' (variable 'u_4')
+<span class="ok">    suggest: change the coefficient of 'u_4' from -2000 to -150</span>
+
+Findings: 4 (0 errors, 0 warnings, 4 info)
+MIP structure: 4 binary and 0 general integer variables
+  variable upper bound: 6
+  other: 1</code></pre>
+    <p>The proposed value is the smallest M that cuts off no solution the bounds allow: the largest the rest of the row
+      can reach (<code>p_1 &lt;= 300</code>) when the switch is on. Anything above it only loosens the relaxation.
+      The finding reports the ratio; <code>--big-m-ratio</code> (default 2) sets how loose M must be before it is
+      reported.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Fix it</p>
+    <h2>From the finding to the edit</h2>
+
+    <h3>In a script</h3>
+    <p>Each finding carries a machine-readable suggestion: which coefficient, its current value and the proposed one.</p>
+<pre class="tty" tabindex="0" aria-label="jq output listing the suggested coefficient changes for uc_loose.lp"><code><span class="dim">$ lp_parser diagnostics uc_loose.lp --format json --code big-m-loose | jq -r '.diagnostics[] | "\(.subject.name): \(.suggestion.coefficientOf) \(.suggestion.current) -&gt; \(.suggestion.proposed)"'</span>
+cap_1: u_1 -2000.0 -&gt; -300.0
+cap_2: u_2 -2000.0 -&gt; -250.0
+cap_3: u_3 -2000.0 -&gt; -200.0
+cap_4: u_4 -2000.0 -&gt; -150.0</code></pre>
+    <p>For rows written the plain way, <a href="apply-suggestions.sh" download>apply-suggestions.sh</a> turns those into
+      <code>sed</code> edits on a copy of the model. It is a convenience for scripts, covered by the check script; the
+      language server's quick fix is the robust route for any spelling.</p>
+<pre class="tty" tabindex="0" aria-label="apply-suggestions.sh applied to uc_loose.lp and compared with uc_tight.lp"><code><span class="dim">$ ./apply-suggestions.sh uc_loose.lp uc_applied.lp &amp;&amp; diff &lt;(tail -n +2 uc_applied.lp) &lt;(tail -n +2 uc_tight.lp) &amp;&amp; echo 'identical to uc_tight.lp apart from the comment line'</span>
+applied 4 suggestion(s): uc_loose.lp -&gt; uc_applied.lp
+identical to uc_tight.lp apart from the comment line</code></pre>
+    <h3>In an editor</h3>
+    <p>Any editor running <code>lp-lsp</code> shows the finding as an information diagnostic on the row and offers the
+      quick fix <em>Tighten M for `u_1` to 300</em> (in VS Code, <kbd>Ctrl</kbd>+<kbd>.</kbd> or <kbd>Cmd</kbd>+<kbd>.</kbd>
+      with the cursor on the row). It is marked preferred, changes only the coefficient and never the right-hand side, and
+      appears for <code>big-m-loose</code> and <code>big-m-integrality-leak</code> findings that carry a suggestion.</p>
+    <p>In the terminal UI, an <code>lp_diff</code> built with <code>--features editor</code> opens the source with
+      <kbd>v</kbd>; <kbd>]</kbd><kbd>d</kbd> jumps to the next diagnostic, <code>:actions</code> lists the fixes at the
+      cursor and <code>:w</code> saves. The editor flows are not exercised by <code>check.sh</code>; the quick fix has
+      its own tests in the language server.</p>
+    <h3>By hand</h3>
+    <p>Change the coefficient of the switch in each row and nothing else. The file <a href="models/uc_tight.lp" download>uc_tight.lp</a> is the
+      result.</p>
+    
+  </div>
+</section>
+<section id="recheck">
+  <div class="wrap">
+    <p class="sec-label">Re-check</p>
+    <h2>Did it help?</h2>
+
+    <p class="lead">Run the static check again, then compare the two files, then measure the root.</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_tight.lp, performance category"><code><span class="dim">$ lp_parser diagnostics uc_tight.lp --category performance | grep -Ev '^    (why|related):'</span>
+<span class="hdr">[INFO]</span> mip-structure-summary (proven, performance): MIP structure: 4 binary and 0 general integer variables; 7 rows (6 variable upper bound, 1 other)
+
+Findings: 1 (0 errors, 0 warnings, 1 info)
+MIP structure: 4 binary and 0 general integer variables
+  variable upper bound: 6
+  other: 1</code></pre>
+    <p>Only the census remains. <code>lp_diff --summary</code> counts the findings in both files, which makes the effect
+      of an edit visible without reading either list:</p>
+<pre class="tty" tabindex="0" aria-label="lp_diff --summary comparing uc_loose.lp and uc_tight.lp"><code><span class="dim">$ lp_diff --summary uc_loose.lp uc_tight.lp 2&gt;/dev/null</span>
+LP Diff: uc_loose.lp vs uc_tight.lp
+
+Variables:    +0   -0   ~0   &gt;0   (8 unchanged)
+Constraints:  +0   -0   ~4   &gt;0   (3 unchanged)
+Objectives:   +0   -0   ~0   &gt;0   (1 unchanged)
+
+Renamed: 0 (counted once, excluded from added/removed)
+Total: 4 changes
+
+Diagnostics:
+  uc_loose.lp: 0 errors, 0 warnings, 5 info
+  uc_tight.lp: 0 errors, 0 warnings, 1 info</code></pre>
+    <p>Five information findings (the census and four loose rows) became one. Then the root, as
+      <a href="root-probe.html">the probe page</a> explains in full:</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp-highs probe on uc_loose.lp"><code><span class="dim">$ lp-highs probe uc_loose.lp</span>
+Presolve: rows 7 -&gt; 7, columns 8 -&gt; 8
+LP relaxation: Optimal (root bound 10686.25)
+Root: Optimal after 1 node(s); bound after cuts 11610, incumbent 11610, gap 0.00%
+Integer columns: 4 (2 fractional in the relaxation)
+  u: 2 of 4 fractional
+Verdicts: none
+Note: the root solve proved optimality: presolve, cuts and heuristics closed the gap, so there is nothing to triage</code></pre>
+<pre class="tty" tabindex="0" aria-label="Output of lp-highs probe on uc_tight.lp"><code><span class="dim">$ lp-highs probe uc_tight.lp</span>
+Presolve: rows 7 -&gt; 7, columns 8 -&gt; 8
+LP relaxation: Optimal (root bound 11190)
+Root: Optimal after 1 node(s); bound after cuts 11610, incumbent 11610, gap 0.00%
+Integer columns: 4 (1 fractional in the relaxation)
+  u: 1 of 4 fractional
+Verdicts: none
+Note: the root solve proved optimality: presolve, cuts and heuristics closed the gap, so there is nothing to triage</code></pre>
+    <div class="tablewrap"><table>
+      <tr><th></th><th>M = 2000</th><th>M tightened</th></tr>
+      <tr><td>LP relaxation bound</td><td>10,686.25</td><td>11,190</td></tr>
+      <tr><td>Bound after the root's cuts</td><td>11,610</td><td>11,610</td></tr>
+      <tr><td>Relaxation gap to 11,610 (computed)</td><td>8.0%</td><td>3.6%</td></tr>
+      <tr><td>Fractional switches at the relaxation</td><td>2 of 4</td><td>1 of 4</td></tr>
+    </table></div>
+    <div class="note"><b>The edit improved the relaxation and made no difference after cuts.</b> HiGHS reaches the same
+      bound either way, the probe's reading is empty, and the whole model solves instantly. That is the honest result on
+      a four-unit model, and it is what many big models look like too: the cuts repair the first loose rows. What the
+      edit buys is a better starting bound and fewer switches to resolve, which matters when the root is expensive,
+      and is a smaller risk when presolve cannot do the repair. It is not a promise of a faster solve.</div>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">The sign caveat</p>
+    <h2>Suggestions only for the p - M&middot;u &lt;= 0 form</h2>
+
+    <p class="lead">The tool only proposes an edit where one number changes. That is the form
+      <code>p - M u &lt;= 0</code>: the switch relaxes the row when it is 1 and the right-hand side stays 0. The same
+      capacity written with an <em>off</em> switch, <code>p + M off &lt;= M</code>, is the same limit, but tightening it
+      means changing the coefficient <em>and</em> the right-hand side together, so the finding appears without a
+      suggestion:</p>
+<pre tabindex="0" aria-label="The fixture uc_flipped.lp"><code>\ uc_flipped.lp: the same capacity links written with an "off" switch (off_g = 1 forces p_g = 0)
+Minimize
+ cost: 30 p_1 + 32 p_2 + 35 p_3 + 500 off_1 + 450 off_2 + 400 off_3
+Subject To
+ demand: p_1 + p_2 + p_3 &gt;= 350
+ cap_1: p_1 + 2000 off_1 &lt;= 2000
+ cap_2: p_2 + 2000 off_2 &lt;= 2000
+ cap_3: p_3 + 2000 off_3 &lt;= 2000
+Bounds
+ 0 &lt;= p_1 &lt;= 300
+ 0 &lt;= p_2 &lt;= 250
+ 0 &lt;= p_3 &lt;= 200
+Binary
+ off_1 off_2 off_3
+End</code></pre>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_flipped.lp, big-m-loose only"><code><span class="dim">$ lp_parser diagnostics uc_flipped.lp --code big-m-loose | grep -Ev '^    (why|related):'</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_1' uses M = 2000 but the bounds only need 300 (6.7x tighter)
+    subject: Constraint 'cap_1' (variable 'off_1')
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_2' uses M = 2000 but the bounds only need 250 (8x tighter)
+    subject: Constraint 'cap_2' (variable 'off_2')
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_3' uses M = 2000 but the bounds only need 200 (10x tighter)
+    subject: Constraint 'cap_3' (variable 'off_3')
+
+Findings: 3 (0 errors, 0 warnings, 3 info)
+MIP structure: 3 binary and 0 general integer variables
+  big-M: 3
+  other: 1</code></pre>
+    <p>There is no <code>suggest:</code> line and no quick fix. Edit both numbers yourself:
+      <code>cap_1: p_1 + 300 off_1 &lt;= 300</code>, as in <a href="models/uc_flipped_tight.lp" download>uc_flipped_tight.lp</a>, after which the finding
+      is gone:</p>
+<pre class="tty" tabindex="0" aria-label="Count of big-m-loose findings in uc_flipped_tight.lp"><code><span class="dim">$ lp_parser diagnostics uc_flipped_tight.lp --code big-m-loose | grep -c 'big-m-loose' || true</span>
+0</code></pre>
+    <p>The suggestions are conditional in two further ways. They are only as good as the bounds they come from: if
+      <code>p_1 &lt;= 300</code> is itself a guess, a tighter M silently cuts off real solutions, so the check belongs
+      to whoever knows the plant. And they come from propagation of the bounds in the file, so a unit whose real limit
+      is looser than the declared one is the modeller's error, not the tool's.</p>
+    <p style="margin-top:1.4rem;">Next: <a href="unbounded-big-m.html">an unbounded big-M, and the integrality leak</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="reading-the-findings.html">← Reading the findings</a><a href="index.html">All walkthroughs</a><a href="unbounded-big-m.html">Unbounded big-M and integrality leaks →</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

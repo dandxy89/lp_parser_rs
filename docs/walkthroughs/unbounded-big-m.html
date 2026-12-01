@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unbounded big-M and the integrality leak, with numbers · lp_parser_rs</title>
+<meta name="description" content="How to find the missing bound behind a big-m-unbounded warning, and a big-m-integrality-leak case where M times the tolerance lets an unpaid 0.5 MW through, with real lp_parser and lp-highs output.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html">
+<meta property="og:title" content="Unbounded big-M and the integrality leak, with numbers">
+<meta property="og:description" content="How to find the missing bound behind a big-m-unbounded warning, and a big-m-integrality-leak case where M times the tolerance lets an unpaid 0.5 MW through, with real lp_parser and lp-highs output.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Unbounded big-M and the integrality leak, with numbers">
+<meta name="twitter:description" content="How to find the missing bound behind a big-m-unbounded warning, and a big-m-integrality-leak case where M times the tolerance lets an unpaid 0.5 MW through, with real lp_parser and lp-highs output.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html#article",
+      "headline": "Unbounded big-M and the integrality leak, with numbers",
+      "description": "How to find the missing bound behind a big-m-unbounded warning, and a big-m-integrality-leak case where M times the tolerance lets an unpaid 0.5 MW through, with real lp_parser and lp-highs output.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "Unbounded big-M and integrality leaks", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 3 *\</p>
+      <h1>An unbounded big-M,<span class="line2">and the integrality leak.</span></h1>
+      <p class="sub">Two warnings that matter more than a loose M. One says M cannot be checked at all; the other shows a solver starting a unit for half a megawatt without paying its start-up charge.</p>
+    </div>
+    <pre tabindex="0" aria-label="The two warnings"><code>lp_parser diagnostics uc_unbounded.lp --code big-m-unbounded
+lp_parser diagnostics uc_leak.lp --code big-m-integrality-leak
+lp-highs solve uc_leak.lp --presolve off</code></pre>
+  </div>
+</header>
+
+<main>
+<section id="unbounded">
+  <div class="wrap">
+    <p class="sec-label">The missing bound</p>
+    <h2>big-m-unbounded: M that cannot be checked</h2>
+
+    <p class="lead">A big-M row is only valid if M is at least as large as the rest of the row can ever be. When a
+      continuous variable in the row has no finite upper bound, the tool cannot check M at all. In
+      <a href="models/uc_unbounded.lp" download>uc_unbounded.lp</a> the ramp variable <code>up</code> has none:</p>
+<pre tabindex="0" aria-label="The fixture uc_unbounded.lp"><code>\ uc_unbounded.lp: up has no upper bound, so M = 5000 in swing cannot be checked
+Minimize
+ cost: 30 p_1 + 35 p_2 + 500 u_1 + 400 u_2 + 2 up + 2 down
+Subject To
+ demand: p_1 + p_2 &gt;= 200
+ cap_1: p_1 - 300 u_1 &lt;= 0
+ cap_2: p_2 - 250 u_2 &lt;= 0
+ swing: up - down - 5000 w &lt;= 0
+ track: up - down - p_1 = -50
+Bounds
+ 0 &lt;= p_1 &lt;= 300
+ 0 &lt;= p_2 &lt;= 250
+Binary
+ u_1 u_2 w
+End</code></pre>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_unbounded.lp, big-m-unbounded only"><code><span class="dim">$ lp_parser diagnostics uc_unbounded.lp --code big-m-unbounded | grep -Ev '^    (why|related):'</span>
+<span class="warn">[WARNING]</span> big-m-unbounded (proven, performance): Big-M row 'swing' uses M = 5000 but 'up' has no finite upper bound, so M cannot be checked
+    subject: Constraint 'swing' (variable 'w')
+
+Findings: 1 (0 errors, 1 warnings, 0 info)
+MIP structure: 3 binary and 0 general integer variables
+  variable upper bound: 2
+  big-M: 1
+  other: 2</code></pre>
+    <p>This is a warning, not information: M = 5000 may be too small (cutting off valid ramps) or needlessly huge, and
+      the model does not say which. Three things to know when you go looking for the bound:</p>
+    <ul>
+      <li><strong>Only the variable that pushes the row up matters.</strong> In <code>up - down - 5000 w &lt;= 0</code>
+        the row's largest value is <code>up</code> at its upper bound minus <code>down</code> at its lower bound. The
+        message names <code>up</code>; <code>down</code> needs no upper bound.</li>
+      <li><strong>The bound has to come from outside.</strong> <code>track: up - down - p_1 = -50</code> ties the two
+        ramps to <code>p_1 &lt;= 300</code>, but with <code>down</code> free that still does not bound <code>up</code>
+        on its own, which is why the tool, and a solver's presolve, cannot find it. The physical ramp limit, a contract
+        or the unit's capacity is the source.</li>
+      <li><strong>The message names the first such variable.</strong> If several are unbounded, fix one and run it
+        again.</li>
+    </ul>
+    <p>Declare the bound, <code>0 &lt;= up &lt;= 300</code>, to get <a href="models/uc_bounded.lp" download>uc_bounded.lp</a>. The warning is
+      gone and the row is now an ordinary loose big-M with a number attached:</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_bounded.lp, big-m-loose only"><code><span class="dim">$ lp_parser diagnostics uc_bounded.lp --code big-m-loose | grep -Ev '^    (why|related):'</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'swing' uses M = 5000 but the bounds only need 300 (16.7x tighter)
+    subject: Constraint 'swing' (variable 'w')
+<span class="ok">    suggest: change the coefficient of 'w' from -5000 to -300</span>
+
+Findings: 1 (0 errors, 0 warnings, 1 info)
+MIP structure: 3 binary and 0 general integer variables
+  variable upper bound: 2
+  big-M: 1
+  other: 2</code></pre>
+    <p>From here it is the <a href="tightening-big-m.html">tightening loop</a>. The 300 is the declared bound
+      speaking: it is only right if 300 MW really is the most that ramp can be, which is for the plant engineer to
+      confirm, not the tool.</p>
+    
+  </div>
+</section>
+<section id="leak">
+  <div class="wrap">
+    <p class="sec-label">The leak</p>
+    <h2>big-m-integrality-leak: M times the tolerance</h2>
+
+    <p class="lead">A solver accepts a binary as integral when it is within its integrality tolerance of 0 or 1
+      (<code>1e-6</code> by default). In a row with an enormous M that tolerance is not negligible: a switch that is
+      &ldquo;0&rdquo; to the solver can still let M &times; 1e-6 through. The fixture <a href="models/uc_leak.lp" download>uc_leak.lp</a> has M = 10,000,000
+      against an output that only ranges over 0 to 1 MW:</p>
+<pre tabindex="0" aria-label="The fixture uc_leak.lp"><code>\ uc_leak.lp: an enormous M against a minimum output of 0.5 MW
+Minimize
+ cost: 30 p + 500 u
+Subject To
+ demand: p &gt;= 0.5
+ cap: p - 10000000 u &lt;= 0
+Bounds
+ 0 &lt;= p &lt;= 1
+Binary
+ u
+End</code></pre>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_leak.lp, performance category"><code><span class="dim">$ lp_parser diagnostics uc_leak.lp --category performance | grep -Ev '^    (why|related):'</span>
+<span class="warn">[WARNING]</span> big-m-integrality-leak (heuristic, performance): Big-M row 'cap': M = 10000000 times the integrality tolerance 1.0000e-6 is 10, above its smallest meaningful quantity 1
+    subject: Constraint 'cap' (variable 'u')
+<span class="ok">    suggest: change the coefficient of 'u' from -10000000 to -1</span>
+<span class="hdr">[INFO]</span> mip-structure-summary (proven, performance): MIP structure: 1 binary and 0 general integer variables; 2 rows (1 variable upper bound, 1 other)
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap' uses M = 10000000 but the bounds only need 1 (10000000x tighter)
+    subject: Constraint 'cap' (variable 'u')
+<span class="ok">    suggest: change the coefficient of 'u' from -10000000 to -1</span>
+
+Findings: 3 (0 errors, 1 warnings, 2 info)
+MIP structure: 1 binary and 0 general integer variables
+  variable upper bound: 1
+  other: 1</code></pre>
+    <p>The arithmetic in the message: 10,000,000 &times; 1e-6 = 10, which is above the smallest quantity the row can
+      tell apart (1). Any switch value above 1e-7 lets a full megawatt through unpaid. The loose M is reported as well
+      and its suggestion (M = 1) is the cure for both.</p>
+    <h3>What it does to a solve</h3>
+    <p>With HiGHS's presolve on, the model is repaired before it is solved and the answer is the right one: the unit is
+      switched on at 500 and the objective is 515.</p>
+<pre class="tty" tabindex="0" aria-label="lp-highs solve of uc_leak.lp with presolve on"><code><span class="dim">$ lp-highs solve uc_leak.lp | grep -v '^Time'</span>
+Status: Optimal
+Objective: 515
+MIP gap: 0.0000%
+Non-zero variables (2 of 2):
+  p = 0.5
+  u = 1
+Binding rows (1 of 2):
+  demand activity 0.5</code></pre>
+    <p>With presolve switched off, the same solver takes the leak. The unit produces 0.5 MW with its switch at five
+      hundred-millionths, so 10,000,000 &times; 0.00000005 = 0.5 covers the demand and the 500 start-up cost is never
+      paid:</p>
+<pre class="tty" tabindex="0" aria-label="lp-highs solve of uc_leak.lp with presolve off"><code><span class="dim">$ lp-highs solve uc_leak.lp --presolve off | grep -v '^Time'</span>
+Status: Optimal
+Objective: 15.000025
+MIP gap: 0.0000%
+Non-zero variables (2 of 2):
+  p = 0.5
+  u = 0.00000005
+Binding rows (2 of 2):
+  cap activity 0
+  demand activity 0.5</code></pre>
+    <p>The objective is 15.000025 instead of 515: the plan is 97 per cent cheaper and not real. With M = 1
+      (<a href="models/uc_leak_tight.lp" download>uc_leak_tight.lp</a>) the same presolve-off solve gives the true answer:</p>
+<pre class="tty" tabindex="0" aria-label="lp-highs solve of uc_leak_tight.lp with presolve off"><code><span class="dim">$ lp-highs solve uc_leak_tight.lp --presolve off | grep -v '^Time'</span>
+Status: Optimal
+Objective: 515
+MIP gap: 0.0000%
+Non-zero variables (2 of 2):
+  p = 0.5
+  u = 1
+Binding rows (1 of 2):
+  demand activity 0.5</code></pre>
+    <div class="note"><b>Why this is a warning even though presolve repaired it here.</b> On this one-row model HiGHS's
+      presolve happens to tighten M. On a large model with the same M scattered across thousands of rows, with other
+      presolve settings, a solution pool, a different solver or a downstream tool that reads the switch value with its
+      own rounding, you cannot count on that. I have only shown the result on this fixture and HiGHS 1.15.0.</div>
+    <p>The finding depends on the tolerance you tell it about. Lowering <code>--integrality-tolerance</code> makes it
+      disappear without fixing anything:</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser diagnostics of uc_leak.lp with integrality tolerance 1e-9"><code><span class="dim">$ lp_parser diagnostics uc_leak.lp --integrality-tolerance 1e-9 --code big-m-integrality-leak</span>
+No diagnostics.
+
+Findings: 0 (0 errors, 0 warnings, 0 info)
+MIP structure: 1 binary and 0 general integer variables
+  variable upper bound: 1
+  other: 1</code></pre>
+    <p>Set the tolerance to what the solver actually uses, and shrink M, or rescale the variable so M is small, instead.
+      Next: <a href="root-probe.html">the root probe</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="tightening-big-m.html">← Tightening a loose big-M</a><a href="index.html">All walkthroughs</a><a href="root-probe.html">The root probe →</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

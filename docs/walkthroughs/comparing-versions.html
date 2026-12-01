@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comparing MIP model versions: did a change make the model looser? · lp_parser_rs</title>
+<meta name="description" content="Use lp_diff --summary diagnostics counts, lp_parser diff and a per-code regression-check script to see whether a model change made the formulation looser, with a recipe you can run in CI.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html">
+<meta property="og:title" content="Comparing MIP model versions: did a change make the model looser?">
+<meta property="og:description" content="Use lp_diff --summary diagnostics counts, lp_parser diff and a per-code regression-check script to see whether a model change made the formulation looser, with a recipe you can run in CI.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Comparing MIP model versions: did a change make the model looser?">
+<meta name="twitter:description" content="Use lp_diff --summary diagnostics counts, lp_parser diff and a per-code regression-check script to see whether a model change made the formulation looser, with a recipe you can run in CI.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html#article",
+      "headline": "Comparing MIP model versions: did a change make the model looser?",
+      "description": "Use lp_diff --summary diagnostics counts, lp_parser diff and a per-code regression-check script to see whether a model change made the formulation looser, with a recipe you can run in CI.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "Comparing model versions", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 5 *\</p>
+      <h1>Comparing versions,<span class="line2">and failing a build on a looser model.</span></h1>
+      <p class="sub">Two versions of a unit-commitment model, a diff that shows a new warning, and a small script that fails a pipeline when a change adds loose big-M rows or any new warning.</p>
+    </div>
+    <pre tabindex="0" aria-label="The comparison"><code>lp_diff --summary uc_tight.lp uc_regressed.lp
+lp_parser diff uc_tight.lp uc_regressed.lp
+./regression-check.sh uc_tight.lp uc_regressed.lp   # exit 1: looser</code></pre>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <p class="sec-label">The question</p>
+    <h2>Did this change make the model looser?</h2>
+
+    <p class="lead">A coefficient diff of a model with ten thousand rows tells a reviewer what moved, not whether the
+      formulation got weaker. Two cheap checks answer that: the diagnostics counts that <code>lp_diff --summary</code>
+      prints beside the diff, and a per-code comparison you can fail a build on. The example is
+      <a href="models/uc_tight.lp" download>uc_tight.lp</a> (the good version) against <a href="models/uc_regressed.lp" download>uc_regressed.lp</a>, in which a
+      colleague loosened <code>cap_2</code> to M = 1200 and added a ramp row whose variable has no bound.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">One command</p>
+    <h2>The summary, with diagnostics counts</h2>
+
+<pre class="tty" tabindex="0" aria-label="lp_diff --summary comparing uc_tight.lp and uc_regressed.lp"><code><span class="dim">$ lp_diff --summary uc_tight.lp uc_regressed.lp 2&gt;/dev/null</span>
+LP Diff: uc_tight.lp vs uc_regressed.lp
+
+Variables:    +3   -0   ~0   &gt;0   (8 unchanged)
+Constraints:  +2   -0   ~1   &gt;0   (6 unchanged)
+Objectives:   +0   -0   ~1   &gt;0   (0 unchanged)
+
+Renamed: 0 (counted once, excluded from added/removed)
+Total: 7 changes
+
+Diagnostics:
+  uc_tight.lp: 0 errors, 0 warnings, 1 info
+  uc_regressed.lp: 0 errors, 1 warnings, 2 info</code></pre>
+    <p>The first block is the structural diff: three variables and two constraints added, one constraint modified. The
+      last block is the new part, the findings in each file by severity. The good version has 1 information finding
+      (the census); the changed one has a <strong>warning</strong>. A new warning on a model that had none is the thing
+      to look at. In the other direction, <a href="tightening-big-m.html">the tightening example</a> drops from 5
+      information findings to 1:</p>
+<pre class="tty" tabindex="0" aria-label="lp_diff --summary comparing uc_loose.lp and uc_tight.lp"><code><span class="dim">$ lp_diff --summary uc_loose.lp uc_tight.lp 2&gt;/dev/null</span>
+LP Diff: uc_loose.lp vs uc_tight.lp
+
+Variables:    +0   -0   ~0   &gt;0   (8 unchanged)
+Constraints:  +0   -0   ~4   &gt;0   (3 unchanged)
+Objectives:   +0   -0   ~0   &gt;0   (1 unchanged)
+
+Renamed: 0 (counted once, excluded from added/removed)
+Total: 4 changes
+
+Diagnostics:
+  uc_loose.lp: 0 errors, 0 warnings, 5 info
+  uc_tight.lp: 0 errors, 0 warnings, 1 info</code></pre>
+    <p>The command exits 0 whatever it finds; the diagnostics lines are for people and scripts to read. In the
+      interactive <code>lp_diff</code> the same findings appear in the diagnostics view, and
+      <kbd>O</kbd> probes either file at the root.</p>
+    <p>The counts are by severity, so they can hide a swap: one new <code>big-m-loose</code> (information) beside one
+      removed would net to zero. Read the next section for the per-code check.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">What changed, exactly</p>
+    <h2>The coefficient diff</h2>
+
+    <p>When the summary says something changed, <code>lp_parser diff</code> says what. It exits 1 when the models differ,
+      which is its documented behaviour and not an error:</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser diff of uc_tight.lp and uc_regressed.lp, the structural part"><code><span class="dim">$ lp_parser diff uc_tight.lp uc_regressed.lp | sed -n '/^Variables added/,/^Objectives added/p'</span>
+Variables added (3):
+  down
+  up
+  w
+Variables removed (0):
+Variables with changed type (0):
+Constraints added (2):
+  swing
+  track
+Constraints removed (0):
+Constraints modified (1):
+  cap_2: 1 coefficient change(s)
+Objectives added (0):</code></pre>
+    <p>The modified row is <code>cap_2</code>. Add <code>--format json</code> for the same lists as data, and
+      <code>--rename</code>, <code>--abs-tol</code> and <code>--rel-tol</code> (or their
+      <a href="sharing-settings.html">shared settings</a>) when generated names or float noise would otherwise show as
+      changes.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">In CI</p>
+    <h2>A regression check by finding code</h2>
+
+    <p class="lead"><a href="regression-check.sh" download>regression-check.sh</a> compares two files code by code and
+      fails when the new one has more findings of any performance code, or any new warning or error. It needs
+      <code>lp_parser</code> and <code>jq</code>. A model that got tighter passes:</p>
+<pre class="tty" tabindex="0" aria-label="regression-check.sh comparing uc_loose.lp (base) with uc_tight.lp (new)"><code><span class="dim">$ ./regression-check.sh uc_loose.lp uc_tight.lp</span>
+code                                 base    new
+big-m-loose                             4      0
+warnings + errors                       0      0</code></pre>
+    <p>A model that got looser fails, with exit status 1 and the offending codes marked:</p>
+<pre class="tty" tabindex="0" aria-label="regression-check.sh comparing uc_tight.lp (base) with uc_regressed.lp (new)"><code><span class="dim">$ ./regression-check.sh uc_tight.lp uc_regressed.lp</span>
+code                                 base    new
+big-m-loose                             0      1  &lt;- more
+big-m-unbounded                         0      1  &lt;- more
+warnings + errors                       0      1
+regression: uc_regressed.lp is looser than uc_tight.lp</code></pre>
+    <p>In a pipeline, the base is the file on the target branch:</p>
+<pre tabindex="0" aria-label="A GitHub Actions job that fails when a pull request makes the model looser"><code># .github/workflows/model.yml  (an example; this repository does not run it)
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- run: cargo install --locked lp_parser_rs --features cli,diff,serde
+- run: |
+    git show origin/main:models/plant.lp &gt; /tmp/base.lp
+    ./docs/walkthroughs/regression-check.sh /tmp/base.lp models/plant.lp</code></pre>
+    <p>If you only need a gate on warnings, the summary is enough. This function reads the changed file's counts out of
+      <code>lp_diff --summary</code> and returns non-zero if there is any error or warning:</p>
+<pre tabindex="0" aria-label="A shell function that fails on any error or warning in the new file"><code>gate() {
+  lp_diff --summary "$1" "$2" 2&gt;/dev/null |
+    sed -n "s/^  $2: \([0-9]*\) errors, \([0-9]*\) warnings.*/\1 \2/p" |
+    { read -r errors warnings; test "$errors" -eq 0 &amp;&amp; test "$warnings" -eq 0; }
+}</code></pre>
+<pre class="tty" tabindex="0" aria-label="gate applied to uc_loose.lp and uc_tight.lp"><code><span class="dim">$ gate uc_loose.lp uc_tight.lp; echo "exit $?"</span>
+exit 0</code></pre>
+<pre class="tty" tabindex="0" aria-label="gate applied to uc_tight.lp and uc_regressed.lp"><code><span class="dim">$ gate uc_tight.lp uc_regressed.lp; echo "exit $?"</span>
+exit 1</code></pre>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Limits</p>
+    <h2>What this does not catch</h2>
+
+    <ul>
+      <li><strong>Counts, not size.</strong> A row already reported as loose at M = 2000 that becomes M = 20,000 is still
+        one finding. The check catches new looseness, not worse looseness; the probe and a timed solve do that.</li>
+      <li><strong>Findings follow the thresholds.</strong> A model tuned to <code>big_m_min_ratio = 3</code> reports
+        less. Use the same <a href="sharing-settings.html">shared settings</a> for the base and the change, which the
+        files in the repository give you automatically.</li>
+      <li><strong>Renamed rows are new rows.</strong> Generated names that shift between runs will show as added and
+        removed in the diff; map them with <code>--rename</code>.</li>
+      <li><strong>The baseline is the census.</strong> Even a perfect model has one information finding (the census), so
+        read the severity counts as differences, not as zero.</li>
+    </ul>
+    <p style="margin-top:1.4rem;">Next: <a href="agents-and-ci.html">agents and CI</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="root-probe.html">← The root probe</a><a href="index.html">All walkthroughs</a><a href="agents-and-ci.html">Agents and CI →</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

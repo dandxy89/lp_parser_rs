@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The MIP root probe: reading bound, incumbent, fractional families and verdicts · lp_parser_rs</title>
+<meta name="description" content="What lp-highs probe measures at the root of a MIP, how to read the relaxation bound, bound after cuts, incumbent, fractional families and heuristic verdicts, and what it means when the probe says there is nothing to triage.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html">
+<meta property="og:title" content="The MIP root probe: reading bound, incumbent, fractional families and verdicts">
+<meta property="og:description" content="What lp-highs probe measures at the root of a MIP, how to read the relaxation bound, bound after cuts, incumbent, fractional families and heuristic verdicts, and what it means when the probe says there is nothing to triage.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="The MIP root probe: reading bound, incumbent, fractional families and verdicts">
+<meta name="twitter:description" content="What lp-highs probe measures at the root of a MIP, how to read the relaxation bound, bound after cuts, incumbent, fractional families and heuristic verdicts, and what it means when the probe says there is nothing to triage.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html#article",
+      "headline": "The MIP root probe: reading bound, incumbent, fractional families and verdicts",
+      "description": "What lp-highs probe measures at the root of a MIP, how to read the relaxation bound, bound after cuts, incumbent, fractional families and heuristic verdicts, and what it means when the probe says there is nothing to triage.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "The root probe", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 4 *\</p>
+      <h1>The root probe,<span class="line2">read it, and when it is empty.</span></h1>
+      <p class="sub">A weak-bound plant model where the verdict is not empty, three formulations measured, and an honest account of what a clean probe, and a weak one, do and do not tell you.</p>
+    </div>
+    <pre tabindex="0" aria-label="The probe, as a script would run it"><code>lp-highs probe uc_weak.lp
+lp-highs probe uc_weak.lp --max-nodes 2000
+lp-highs probe uc_weak.lp --format json | jq .verdicts</code></pre>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <p class="sec-label">What it measures</p>
+    <h2>The probe in one paragraph</h2>
+
+    <p class="lead">The probe solves the LP relaxation, then the MIP with a node limit of one (the root), and reports
+      what it saw. It does not search the tree unless you ask with <code>--max-nodes</code>. You can reach it from
+      <code>lp-highs probe</code>, <kbd>O</kbd> in <code>lp_diff</code>, <em>LP: Probe MIP Root</em> in VS Code (a
+      Markdown report), and the <code>lp/probe</code> language server request. Each stage is limited by
+      <code>--time-limit</code>, or <code>[solver] probe_time_limit</code> in the
+      <a href="sharing-settings.html">shared settings</a>.</p>
+    <div class="tablewrap"><table>
+      <tr><th>Line</th><th>Meaning</th></tr>
+      <tr><td>Presolve: rows a -&gt; b</td><td>What HiGHS's presolve removed before solving</td></tr>
+      <tr><td>LP relaxation: root bound</td><td>The optimum with every integer column relaxed to continuous; for a minimisation, a lower bound on the answer</td></tr>
+      <tr><td>bound after cuts</td><td>The bound once the root's cutting planes have run</td></tr>
+      <tr><td>incumbent</td><td>The best feasible solution the root's heuristics found</td></tr>
+      <tr><td>gap</td><td>|incumbent - bound after cuts| / max(|incumbent|, |bound|)</td></tr>
+      <tr><td>Integer columns: n (k fractional)</td><td>How many integer columns exist and how many are fractional in the relaxation</td></tr>
+      <tr><td>u: k of n fractional</td><td>The same, grouped by name family: <code>u_1</code> and <code>u_2</code> are family <code>u</code>, <code>ship_3_12</code> is <code>ship</code></td></tr>
+      <tr><td>Verdicts</td><td>Rules of thumb over those numbers, always labelled heuristic</td></tr>
+    </table></div>
+    <p>The measured figures and the verdicts are kept apart on purpose: the first block is HiGHS's own reporting, the
+      second is this tool's opinion.</p>
+    
+  </div>
+</section>
+<section id="weak">
+  <div class="wrap">
+    <p class="sec-label">Reading a real one</p>
+    <h2>A plant model with a weak bound</h2>
+
+    <p class="lead">The loose-M model on the previous page probes clean, as the next section shows. To see a probe that
+      says something, <a href="models/uc_weak.lp" download>uc_weak.lp</a> is a small plant-location model: four plants, thirty regions, each plant
+      linked to the regions it serves by one aggregated row <code>sum 10 x_i_j - 1000 u_j &lt;= 0</code>. The
+      static checks already point at it:</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser diagnostics of uc_weak.lp, performance category, trimmed to 125 columns"><code><span class="dim">$ lp_parser diagnostics uc_weak.lp --category performance | grep '^\[' | cut -c1-125</span>
+<span class="hdr">[INFO]</span> mip-structure-summary (proven, performance): MIP structure: 4 binary and 0 general integer variables; 34 rows (4 big-M
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'link_1' uses M = 1000 but the bounds only need 300 (3.3x tighter)
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'link_2' uses M = 1000 but the bounds only need 300 (3.3x tighter)
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'link_3' uses M = 1000 but the bounds only need 300 (3.3x tighter)
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'link_4' uses M = 1000 but the bounds only need 300 (3.3x tighter)
+<span class="hdr">[INFO]</span> weak-aggregated-link (heuristic, performance): Row 'link_1' links 30 variables to 'u_1' through one aggregated inequal
+<span class="hdr">[INFO]</span> weak-aggregated-link (heuristic, performance): Row 'link_2' links 30 variables to 'u_2' through one aggregated inequal
+<span class="hdr">[INFO]</span> weak-aggregated-link (heuristic, performance): Row 'link_3' links 30 variables to 'u_3' through one aggregated inequal
+<span class="hdr">[INFO]</span> weak-aggregated-link (heuristic, performance): Row 'link_4' links 30 variables to 'u_4' through one aggregated inequal</code></pre>
+    <p>(The file is 56 lines and generated by <a href="models/gen_weak.py" download>gen_weak.py</a>; the table of
+      fixtures on the <a href="index.html#fixtures">index page</a> lists the variants.) Now the root:</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp-highs probe on uc_weak.lp"><code><span class="dim">$ lp-highs probe uc_weak.lp</span>
+Presolve: rows 34 -&gt; 34, columns 124 -&gt; 124
+LP relaxation: Optimal (root bound 620.76)
+Root: ReachedSolutionLimit after 1 node(s); bound after cuts 1260.9612590799031, incumbent 1535, gap 17.85%
+Integer columns: 4 (4 fractional in the relaxation)
+  u: 4 of 4 fractional
+Verdicts (rules of thumb, not proofs):
+<span class="warn">  WeakBound: the root gap is 17.9% after cuts: the relaxation is weak. Loose big-M coefficients are the usual cause; check each M against the largest value its variable can really take.</span></code></pre>
+    <ul>
+      <li><strong>Root bound 620.76.</strong> The relaxation opens every plant a little (all four <code>u</code> are
+        fractional).</li>
+      <li><strong>Bound after cuts 1260.96, incumbent 1535, gap 17.85%.</strong> The cuts lifted the bound by 640 but the
+        root stopped, at its one-node limit, with the incumbent still above it. The gap is over 10 per cent, so the
+        verdict fires.</li>
+      <li><strong>The verdict names the usual suspect</strong> and says what to do: check each M against what its
+        variable can really take.</li>
+    </ul>
+    <h3>What the weak bound actually cost</h3>
+    <p>Nothing here, which is the point worth remembering. Solve it:</p>
+<pre class="tty" tabindex="0" aria-label="First lines of lp-highs solve of uc_weak.lp"><code><span class="dim">$ lp-highs solve uc_weak.lp | head -3</span>
+Status: Optimal
+Objective: 1535
+MIP gap: 0.0000%</code></pre>
+    <p>HiGHS finds and proves 1535 in milliseconds, and a probe with <code>--max-nodes 2000</code> shows why: the search
+      finishes after one node and the incumbent was already optimal.</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp-highs probe on uc_weak.lp with a search of up to 2000 nodes"><code><span class="dim">$ lp-highs probe uc_weak.lp --max-nodes 2000</span>
+Presolve: rows 34 -&gt; 34, columns 124 -&gt; 124
+LP relaxation: Optimal (root bound 620.76)
+Root: ReachedSolutionLimit after 1 node(s); bound after cuts 1260.9612590799031, incumbent 1535, gap 17.85%
+Integer columns: 4 (4 fractional in the relaxation)
+  u: 4 of 4 fractional
+Search: Optimal after 1 node(s); dual bound 1535, incumbent 1535
+Verdicts (rules of thumb, not proofs):
+<span class="warn">  WeakBound: the root gap is 17.9% after cuts: the relaxation is weak. Loose big-M coefficients are the usual cause; check each M against the largest value its variable can really take.</span></code></pre>
+    <p>The verdict was right about the relaxation and irrelevant to the cost of this model. On a model with thousands of
+      plants and periods the same weakness is where the tree grows. The probe tells you the relaxation is weak; only
+      the full solve tells you what it costs.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Does the fix help?</p>
+    <h2>Three formulations, measured</h2>
+
+    <p class="lead">The static findings suggested two changes: tighten M (<code>big-m-loose</code>) and link each
+      region on its own (<code>weak-aggregated-link</code>). The probe measures both.</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp-highs probe on uc_weak_m300.lp"><code><span class="dim">$ lp-highs probe uc_weak_m300.lp</span>
+Presolve: rows 34 -&gt; 34, columns 124 -&gt; 124
+LP relaxation: Optimal (root bound 1220.0333333333333)
+Root: ReachedSolutionLimit after 1 node(s); bound after cuts 1260.9612590799031, incumbent 1535, gap 17.85%
+Integer columns: 4 (4 fractional in the relaxation)
+  u: 4 of 4 fractional
+Verdicts (rules of thumb, not proofs):
+<span class="warn">  WeakBound: the root gap is 17.9% after cuts: the relaxation is weak. Loose big-M coefficients are the usual cause; check each M against the largest value its variable can really take.</span></code></pre>
+<pre class="tty" tabindex="0" aria-label="Output of lp-highs probe on uc_weak_strong.lp"><code><span class="dim">$ lp-highs probe uc_weak_strong.lp</span>
+Presolve: rows 150 -&gt; 150, columns 124 -&gt; 124
+LP relaxation: Optimal (root bound 1535)
+Root: Optimal after 1 node(s); bound after cuts 1535, incumbent 1535, gap 0.00%
+Integer columns: 4 (0 fractional in the relaxation)
+Verdicts: none
+Note: the root solve proved optimality: presolve, cuts and heuristics closed the gap, so there is nothing to triage</code></pre>
+    <div class="tablewrap"><table>
+      <tr><th></th><th>M = 1000</th><th>M = 300</th><th>one link per region</th></tr>
+      <tr><td>LP relaxation bound</td><td>620.76</td><td>1220.03</td><td>1535</td></tr>
+      <tr><td>Bound after cuts</td><td>1260.96</td><td>1260.96</td><td>1535</td></tr>
+      <tr><td>Incumbent</td><td>1535</td><td>1535</td><td>1535</td></tr>
+      <tr><td>Gap after cuts</td><td>17.85%</td><td>17.85%</td><td>0.00%</td></tr>
+      <tr><td>Fractional switches</td><td>4 of 4</td><td>4 of 4</td><td>0 of 4</td></tr>
+      <tr><td>Verdict</td><td>weakBound</td><td>weakBound</td><td>none</td></tr>
+    </table></div>
+    <p>Tightening M nearly doubled the relaxation bound, from 620.76 to 1220.03, and changed nothing after cuts: HiGHS
+      had already reached 1260.96 either way. The finding that mattered was the other one. With one link per region
+      (172 lines, one row for each of the 120 pairs) the relaxation is already integral and the root is done. The extra
+      rows are the price; whether they pay off on your model is exactly what the probe and a timed solve are for.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">When it says nothing</p>
+    <h2>&ldquo;Nothing to triage&rdquo;</h2>
+
+    <p class="lead">A clean probe is a result. Here is the tightened four-unit model from the last page:</p>
+<pre class="tty" tabindex="0" aria-label="Last lines of lp-highs probe on uc_tight.lp"><code><span class="dim">$ lp-highs probe uc_tight.lp | tail -2</span>
+Verdicts: none
+Note: the root solve proved optimality: presolve, cuts and heuristics closed the gap, so there is nothing to triage</code></pre>
+    <p>The root solve proved optimality: presolve, cuts and heuristics closed the gap. The relaxation may still have
+      been loose (the table on the <a href="tightening-big-m.html#recheck">previous page</a> shows it was), but nothing
+      about the root explains a slow solve. If your hour-long model probes like this, the time is not at the root.
+      Look next at the search: <code>lp-highs probe --max-nodes 1000</code> (a stalled bound over many nodes raises the
+      <em>symmetry</em> verdict), <code>lp-highs solve --log</code> for the solver's own log, and the model's numerics
+      (<code>lp_parser diagnostics</code> without the category filter).</p>
+    
+  </div>
+</section>
+<section id="limits">
+  <div class="wrap">
+    <p class="sec-label">Verdicts and limits</p>
+    <h2>What each verdict means, and what the probe refuses</h2>
+
+    <div class="tablewrap"><table>
+      <tr><th>Verdict (JSON code)</th><th>Fires when</th><th>Points at</th></tr>
+      <tr><td>WeakBound (<code>weakBound</code>)</td><td>the gap after cuts is above 10%</td><td>Loose big-M, weak aggregated links</td></tr>
+      <tr><td>NoIncumbent (<code>noIncumbent</code>)</td><td>the root heuristics found no feasible solution</td><td>Equality rows, tight capacities, integer links that make feasibility hard; try a start</td></tr>
+      <tr><td>Symmetry (<code>symmetry</code>)</td><td>at least 1000 nodes were searched and the bound moved less than 1% of the way to the incumbent</td><td>Interchangeable machines, vehicles or periods; needs <code>--max-nodes</code></td></tr>
+    </table></div>
+    <p>The same figures in JSON, for a script (the field list is on the <a href="agents-and-ci.html">agents page</a>):</p>
+<pre class="tty" tabindex="0" aria-label="lp-highs probe of uc_weak.lp as JSON, filtered with jq"><code><span class="dim">$ lp-highs probe uc_weak.lp --format json | jq -c '{rootBound: .measured.rootBound, boundAfterCuts: .measured.boundAfterCuts, incumbent: .measured.incumbent, fractionalFamilies: .measured.fractionalFamilies, verdicts: [.verdicts[].code]}'</span>
+{"rootBound":620.76,"boundAfterCuts":1260.9612590799031,"incumbent":1535.0,"fractionalFamilies":[{"family":"u","fractional":4,"total":4}],"verdicts":["weakBound"]}</code></pre>
+    <ul>
+      <li><strong>It measures the root, not a run.</strong> The default stops after one node; a search is opt-in and
+        bounded. A probe runs up to four stages (a presolve, the relaxation, the root and, when nodes are allowed, a search), each limited to 30 seconds unless <code>--time-limit</code> says otherwise. Closing the TUI pane, cancelling <code>lp/probe</code> in the editor or pressing Ctrl-C stops it.</li>
+      <li><strong>It refuses what it cannot read.</strong> A model with no integer column exits 2:
+<pre class="tty" tabindex="0" aria-label="lp-highs probe on a model with no integer column"><code><span class="dim">$ lp-highs probe uc_dispatch.lp</span>
+lp-highs: the model has no integer or binary columns: there is no root to probe</code></pre>
+        Semi-continuous columns and indicator or quadratic constructs are refused too.</li>
+      <li><strong>An infeasible relaxation is a result.</strong> The probe reports it, says no bound exists and exits 0.</li>
+      <li><strong>The thresholds are rules of thumb.</strong> 10 per cent, 1000 nodes and 1 per cent are fixed; they are
+        a prompt to look, never a diagnosis.</li>
+      <li><strong>HiGHS's behaviour varies with the version and the machine.</strong> The figures on this page are from
+        HiGHS 1.15.0 and are reproduced by <code>check.sh</code>; a different version may cut differently.</li>
+    </ul>
+    <p style="margin-top:1.4rem;">Next: <a href="comparing-versions.html">comparing model versions</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="unbounded-big-m.html">← Unbounded big-M and integrality leaks</a><a href="index.html">All walkthroughs</a><a href="comparing-versions.html">Comparing model versions →</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>
