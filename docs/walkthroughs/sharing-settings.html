@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sharing MIP diagnostic and solver settings with a team .lp.toml · lp_parser_rs</title>
-<meta name="description" content="Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.">
+<title>Share MIP diagnostic and solver settings in a .lp.toml</title>
+<meta name="description" content="Layer thresholds, solver limits and diff tolerances across a user file, a repository .lp.toml and flags, and see where each value came from.">
 <link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="lp_parser_rs">
 <meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html">
-<meta property="og:title" content="Sharing MIP diagnostic and solver settings with a team .lp.toml">
-<meta property="og:description" content="Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.">
+<meta property="og:title" content="Share MIP diagnostic and solver settings in a .lp.toml">
+<meta property="og:description" content="Layer thresholds, solver limits and diff tolerances across a user file, a repository .lp.toml and flags, and see where each value came from.">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Sharing MIP diagnostic and solver settings with a team .lp.toml">
-<meta name="twitter:description" content="Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.">
+<meta name="twitter:title" content="Share MIP diagnostic and solver settings in a .lp.toml">
+<meta name="twitter:description" content="Layer thresholds, solver limits and diff tolerances across a user file, a repository .lp.toml and flags, and see where each value came from.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -21,10 +21,12 @@
     {
       "@type": "TechArticle",
       "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html#article",
-      "headline": "Sharing MIP diagnostic and solver settings with a team .lp.toml",
-      "description": "Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.",
+      "headline": "Share MIP diagnostic and solver settings in a .lp.toml",
+      "description": "Layer thresholds, solver limits and diff tolerances across a user file, a repository .lp.toml and flags, and see where each value came from.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html",
       "inLanguage": "en",
+      "dateModified": "2026-12-01",
+      "about": [{"@type": "Thing", "name": "TOML configuration"}, {"@type": "Thing", "name": "Model diagnostics"}, {"@type": "Thing", "name": "HiGHS"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
     },
@@ -249,6 +251,7 @@ theme                            = "flat-dark"              # user ~/.config/lp/
 </section>
 <section>
   <div class="wrap">
+    <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#cli-config">lp_parser config command</a>.</p>
     <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="agents-and-ci.html">← Agents and CI</a><a href="index.html">All walkthroughs</a></p>
   </div>
 </section>

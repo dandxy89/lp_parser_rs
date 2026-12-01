@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tightening a loose big-M: from finding to quick fix to re-check · lp_parser_rs</title>
-<meta name="description" content="Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.">
+<title>Tightening a loose big-M: finding, quick fix, re-check</title>
+<meta name="description" content="Take a loose big-M constraint from the finding to the suggested tighter coefficient and the editor quick fix, then re-check with diff and the root probe.">
 <link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="lp_parser_rs">
 <meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html">
-<meta property="og:title" content="Tightening a loose big-M: from finding to quick fix to re-check">
-<meta property="og:description" content="Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.">
+<meta property="og:title" content="Tightening a loose big-M: finding, quick fix, re-check">
+<meta property="og:description" content="Take a loose big-M constraint from the finding to the suggested tighter coefficient and the editor quick fix, then re-check with diff and the root probe.">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Tightening a loose big-M: from finding to quick fix to re-check">
-<meta name="twitter:description" content="Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.">
+<meta name="twitter:title" content="Tightening a loose big-M: finding, quick fix, re-check">
+<meta name="twitter:description" content="Take a loose big-M constraint from the finding to the suggested tighter coefficient and the editor quick fix, then re-check with diff and the root probe.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -21,10 +21,12 @@
     {
       "@type": "TechArticle",
       "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html#article",
-      "headline": "Tightening a loose big-M: from finding to quick fix to re-check",
-      "description": "Take a loose big-M from the diagnostics finding to the suggested coefficient, the editor quick fix and a re-check with diff and the root probe, including why no suggestion is offered for the off-switch form.",
+      "headline": "Tightening a loose big-M: finding, quick fix, re-check",
+      "description": "Take a loose big-M constraint from the finding to the suggested tighter coefficient and the editor quick fix, then re-check with diff and the root probe.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html",
       "inLanguage": "en",
+      "dateModified": "2026-12-01",
+      "about": [{"@type": "Thing", "name": "Big-M constraints"}, {"@type": "Thing", "name": "Mixed-integer programming"}, {"@type": "Thing", "name": "LP file format"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
     },
@@ -287,6 +289,7 @@ MIP structure: 3 binary and 0 general integer variables
 </section>
 <section>
   <div class="wrap">
+    <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#lsp">language server and its quick fixes</a> and the <a href="../index.html#cli-diagnostics">lp_parser diagnostics reference</a>.</p>
     <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="reading-the-findings.html">← Reading the findings</a><a href="index.html">All walkthroughs</a><a href="unbounded-big-m.html">Unbounded big-M and integrality leaks →</a></p>
   </div>
 </section>

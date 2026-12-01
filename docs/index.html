@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>lp_parser_rs: Rust LP file parser, writer &amp; diff toolkit</title>
-<meta name="description" content="A Rust library for reading, editing and writing LP and MPS files, with a command-line tool, a terminal diff viewer, a language server and Python bindings built on it.">
+<title>LP and MPS file parser in Rust, with diff and diagnostics</title>
+<meta name="description" content="Rust library, CLI and language server to parse, diff, convert and diagnose LP and MPS files, with MIP findings and a HiGHS root probe. Python bindings too.">
 <link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="lp_parser_rs">
 <meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/">
-<meta property="og:title" content="lp_parser_rs: Rust LP file parser, writer &amp; diff toolkit">
-<meta property="og:description" content="A Rust library for reading, editing and writing LP and MPS files, with a command-line tool, a terminal diff viewer, a language server and Python bindings built on it.">
+<meta property="og:title" content="LP and MPS file parser in Rust, with diff and diagnostics">
+<meta property="og:description" content="Rust library, CLI and language server to parse, diff, convert and diagnose LP and MPS files, with MIP findings and a HiGHS root probe. Python bindings too.">
 <meta property="og:image" content="https://dandxy89.github.io/lp_parser_rs/assets/demo-poster.jpg">
 <meta property="og:image:alt" content="The lp_diff terminal UI diffing two models: section tabs for Summary, Variables, Constraints, Objectives and Numerics, with counts of removed and changed entries.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="lp_parser_rs: Rust LP file parser, writer &amp; diff toolkit">
-<meta name="twitter:description" content="A Rust library for reading, editing and writing LP and MPS files, with a command-line tool, a terminal diff viewer, a language server and Python bindings built on it.">
+<meta name="twitter:title" content="LP and MPS file parser in Rust, with diff and diagnostics">
+<meta name="twitter:description" content="Rust library, CLI and language server to parse, diff, convert and diagnose LP and MPS files, with MIP findings and a HiGHS root probe. Python bindings too.">
 <meta name="twitter:image" content="https://dandxy89.github.io/lp_parser_rs/assets/demo-poster.jpg">
 <meta name="twitter:image:alt" content="The lp_diff terminal UI diffing two models: section tabs for Summary, Variables, Constraints, Objectives and Numerics, with counts of removed and changed entries.">
 <script type="application/ld+json">
@@ -27,7 +27,7 @@
       "@id": "https://dandxy89.github.io/lp_parser_rs/#website",
       "url": "https://dandxy89.github.io/lp_parser_rs/",
       "name": "lp_parser_rs",
-      "description": "Rust library, CLI, TUI, language server and Python package for Linear Programming (LP) files.",
+      "description": "Rust library, CLI, terminal diff viewer, language server and Python package for LP and MPS optimisation model files.",
       "inLanguage": "en"
     },
     {
@@ -39,7 +39,8 @@
       "programmingLanguage": ["Rust", "Python"],
       "license": ["https://opensource.org/licenses/MIT", "https://www.apache.org/licenses/LICENSE-2.0"],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
-      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"},
+      "targetProduct": {"@id": "https://dandxy89.github.io/lp_parser_rs/#app"}
     },
     {
       "@type": "SoftwareApplication",
@@ -50,6 +51,20 @@
       "url": "https://dandxy89.github.io/lp_parser_rs/",
       "downloadUrl": "https://crates.io/crates/lp_parser_rs",
       "softwareHelp": "https://docs.rs/lp_parser_rs",
+      "description": "Parse, edit, write, convert and diff LP and MPS optimisation models, and check mixed-integer models for loose big-M and other formulation problems, from Rust, a CLI, a terminal UI, a language server or Python.",
+      "keywords": "LP file parser, MPS file, diff LP files, MIP diagnostics, big-M, HiGHS, language server, Rust",
+      "featureList": [
+        "Parse, edit and write LP and MPS files (Rust crate and Python bindings)",
+        "Coefficient-level diff of two LP or MPS models",
+        "Coded model diagnostics, including MIP big-M findings with suggested coefficients and a MIP structure census",
+        "HiGHS root probe: relaxation bound, bound after cuts, incumbent and heuristic verdicts (lp-highs probe)",
+        "lp_parser command-line tool with JSON output and exit codes for scripts and CI",
+        "Shared .lp.toml configuration for diagnostic thresholds, solver limits and diff tolerances",
+        "Language server (lp-lsp) with diagnostics, quick fixes and a VS Code extension"
+      ],
+      "screenshot": "https://dandxy89.github.io/lp_parser_rs/assets/demo-poster.jpg",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"},
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
     }
   ]
@@ -57,7 +72,8 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"></noscript>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
@@ -263,7 +279,7 @@ lp_parser analyze problem.lp --large-coeff-threshold 1e8 --ratio-threshold 1e5</
 <span class="n">coefficients</span>: { constraint_coeff_range: { min: <span class="v">0.1</span>, max: <span class="v">3055.2</span> }, coefficient_ratio: <span class="v">101840.0</span> }
 <span class="n">issues</span>: []</code></pre>
 
-    <h3>diagnostics: every coded finding and the MIP census</h3>
+    <h3 id="cli-diagnostics">diagnostics: every coded finding and the MIP census</h3>
     <p>All the coded model diagnostics (proven and heuristic, including the MIP big-M and propagation findings with their coefficient suggestions) plus the MIP structure census. Filters apply to everything reported, the exit code included.</p>
     <div class="tablewrap"><table>
       <tr><th>Option</th><th>Default</th><th>Description</th></tr>
@@ -279,6 +295,7 @@ lp_parser analyze problem.lp --large-coeff-threshold 1e8 --ratio-threshold 1e5</
     <p>The coefficient thresholds of <code>analyze</code> and <code>--feasibility-tolerance</code> are accepted too.</p>
 <pre><code>lp_parser diagnostics model.lp --format json --pretty --min-severity warning
 lp_parser diagnostics model.lp --category performance --code big-m-loose --code big-m-unbounded</code></pre>
+    <p>New to the MIP findings? <a href="tuning-mip.html">Tuning a MIP: find a loose big-M, tighten it, probe the root</a> is a worked example, and the <a href="walkthroughs/reading-the-findings.html">finding-by-finding guide</a> explains each code.</p>
     <p><code>diagnostics</code> exits 0 when no reported finding is an error, 1 when one is and 2 on failure (an unreadable file, an unknown <code>--code</code>, an out-of-range threshold).</p>
 
     <h3>diff: compare two LP or MPS files</h3>
@@ -297,7 +314,7 @@ lp_parser diff old.lp new.lp --rename <span class="g">'\[\d+\]$'</span> <span cl
 <pre><code>lp_parser convert problem.lp --format lp --precision 4 --compact
 lp_parser convert problem.lp --format csv --output ./out</code></pre>
 
-    <h3>config: one settings file for every tool</h3>
+    <h3 id="cli-config">config: one settings file for every tool</h3>
     <p>A repository <code>.lp.toml</code> (and a user file at <code>~/.config/lp/config.toml</code>) sets diagnostic thresholds, disabled codes, diff tolerances, TUI display and solver limits for <code>lp_parser</code>, <code>lp_diff</code>, <code>lp-lsp</code> and <code>lp-highs</code>. Files merge key by key, flags beat files, and <code>--no-config</code> reads none.</p>
 <pre><code>lp_parser config --model problem.lp     # effective settings and where each came from
 lp_parser config init --repo            # write a commented .lp.toml; never overwrites</code></pre>

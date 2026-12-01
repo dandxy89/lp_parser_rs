@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Reading the MIP findings: census and every big-M code · lp_parser_rs</title>
-<meta name="description" content="What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.">
+<title>Big-M and MIP diagnostics: what each finding code means</title>
+<meta name="description" content="What the MIP census and each static finding mean (big-m-loose, big-m-unbounded, integrality leak, weak links, propagation), and what they cannot prove.">
 <link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="lp_parser_rs">
 <meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html">
-<meta property="og:title" content="Reading the MIP findings: census and every big-M code">
-<meta property="og:description" content="What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.">
+<meta property="og:title" content="Big-M and MIP diagnostics: what each finding code means">
+<meta property="og:description" content="What the MIP census and each static finding mean (big-m-loose, big-m-unbounded, integrality leak, weak links, propagation), and what they cannot prove.">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Reading the MIP findings: census and every big-M code">
-<meta name="twitter:description" content="What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.">
+<meta name="twitter:title" content="Big-M and MIP diagnostics: what each finding code means">
+<meta name="twitter:description" content="What the MIP census and each static finding mean (big-m-loose, big-m-unbounded, integrality leak, weak links, propagation), and what they cannot prove.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -21,10 +21,12 @@
     {
       "@type": "TechArticle",
       "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html#article",
-      "headline": "Reading the MIP findings: census and every big-M code",
-      "description": "What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.",
+      "headline": "Big-M and MIP diagnostics: what each finding code means",
+      "description": "What the MIP census and each static finding mean (big-m-loose, big-m-unbounded, integrality leak, weak links, propagation), and what they cannot prove.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html",
       "inLanguage": "en",
+      "dateModified": "2026-12-01",
+      "about": [{"@type": "Thing", "name": "Mixed-integer programming"}, {"@type": "Thing", "name": "Big-M constraints"}, {"@type": "Thing", "name": "Static model diagnostics"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
     },
@@ -245,6 +247,7 @@ MIP structure: 9 binary and 1 general integer variables
 </section>
 <section>
   <div class="wrap">
+    <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#cli-diagnostics">lp_parser diagnostics flags and filters</a>.</p>
     <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="index.html">← Walkthroughs</a><a href="index.html">All walkthroughs</a><a href="tightening-big-m.html">Tightening a loose big-M →</a></p>
   </div>
 </section>
