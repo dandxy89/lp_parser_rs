@@ -77,6 +77,14 @@ const MIN_HEIGHT: u16 = 15;
 
 /// Render the entire TUI for the current application state.
 pub fn draw(frame: &mut Frame, app: &mut App) {
+    draw_screen(frame, app);
+    // `--ascii` promises no non-ASCII chrome: enforce it on the finished frame.
+    if crate::glyphs::ascii() {
+        crate::glyphs::asciify(frame.buffer_mut());
+    }
+}
+
+fn draw_screen(frame: &mut Frame, app: &mut App) {
     // Below the minimum size the layout cannot render legibly — show a hint
     // rather than a broken UI.
     let full = frame.area();

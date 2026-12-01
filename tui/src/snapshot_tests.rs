@@ -80,10 +80,36 @@ fn diff_app_from_format(base: &str, changed: &str, is_mps: bool) -> App {
 
 /// Render one frame at the given size and return the terminal for snapshotting
 /// (`terminal.backend()` displays the rendered cell grid).
+///
+/// Every scenario is drawn a second time with `--ascii` on, and each cell of
+/// that frame must be ASCII: the flag's promise holds for every screen the
+/// snapshots cover, and for any added later.
 fn render(app: &mut App, width: u16, height: u16) -> Terminal<TestBackend> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal must build");
     terminal.draw(|frame| ui::draw(frame, app)).expect("draw must succeed");
+    assert_ascii_frame(app, width, height);
     terminal
+}
+
+/// Draw `app` with ASCII on and assert that every cell is ASCII.
+fn assert_ascii_frame(app: &mut App, width: u16, height: u16) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal must build");
+    crate::glyphs::set_ascii(true);
+    app.invalidate_cache();
+    terminal.draw(|frame| ui::draw(frame, app)).expect("draw must succeed");
+    let offenders: Vec<String> = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| !cell.symbol().is_ascii())
+        .map(|(index, cell)| format!("{:?} at column {}, row {}", cell.symbol(), index % usize::from(width), index / usize::from(width)))
+        .take(5)
+        .collect();
+    crate::glyphs::set_ascii(false);
+    app.invalidate_cache();
+    assert!(offenders.is_empty(), "--ascii drew non-ASCII cells: {offenders:?}\n{}", terminal.backend());
 }
 
 #[test]

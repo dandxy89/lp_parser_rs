@@ -21,7 +21,7 @@ fn heading(lines: &mut Vec<Line<'static>>, title: &str, note: &str) {
 /// Render a value for a pane, in the shared display format, with an explicit
 /// `+` on a positive infinity so an unbounded side reads as a direction.
 fn bound(value: f64) -> String {
-    if value.is_infinite() && value > 0.0 { "+\u{221e}".to_owned() } else { crate::format::fmt_num(value) }
+    if value.is_infinite() && value > 0.0 { format!("+{}", crate::glyphs::infinity()) } else { crate::format::fmt_num(value) }
 }
 
 /// Render a value at `precision` decimal places, using the infinity sign rather
@@ -29,7 +29,7 @@ fn bound(value: f64) -> String {
 /// appears in these panes.
 fn number(value: f64, precision: usize) -> String {
     if value.is_infinite() {
-        if value.is_sign_negative() { "-\u{221e}".to_owned() } else { "+\u{221e}".to_owned() }
+        if value.is_sign_negative() { format!("-{}", crate::glyphs::infinity()) } else { format!("+{}", crate::glyphs::infinity()) }
     } else {
         format!("{value:.precision$}")
     }

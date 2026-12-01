@@ -15,7 +15,8 @@ pub fn fmt_num(value: f64) -> String {
         return "NaN".to_owned();
     }
     if value.is_infinite() {
-        return if value > 0.0 { "\u{221e}".to_owned() } else { "-\u{221e}".to_owned() };
+        let infinity = crate::glyphs::infinity();
+        return if value > 0.0 { infinity.to_owned() } else { format!("-{infinity}") };
     }
     // Both zeros, and anything that rounds to one, print as a plain 0.
     if value == 0.0 {
