@@ -43,7 +43,7 @@ scratch=$(cd "$scratch" && pwd -P)
 export HOME="$scratch/home"
 unset LP_CONFIG XDG_CONFIG_HOME
 mkdir -p "$HOME" "$scratch/work"
-cp "$here"/models/*.lp "$here/regression-check.sh" "$scratch/work/"
+cp "$here"/models/*.lp "$here/regression-check.sh" "$here/apply-suggestions.sh" "$scratch/work/"
 (cd "$scratch/work" && git init -q .) || exit 2
 cd "$scratch/work" || exit 2
 export LP_PARSER="$LP_PARSER_BIN"
@@ -120,6 +120,10 @@ step flipped 0 "lp_parser diagnostics uc_flipped.lp --code big-m-loose | $BRIEF"
 flipped_suggestions() { lp_parser diagnostics uc_flipped.lp --format json | jq '[.diagnostics[] | select(.suggestion != null)] | length'; }
 step flipped_suggestions 0 "flipped_suggestions" '0'
 
+step flipped_tight 0 "lp_parser diagnostics uc_flipped_tight.lp --code big-m-loose | grep -c 'big-m-loose' || true" '0'
+step apply_suggestions 0 "./apply-suggestions.sh uc_loose.lp uc_applied.lp && diff <(tail -n +2 uc_applied.lp) <(tail -n +2 uc_tight.lp) && echo 'identical to uc_tight.lp apart from the comment line'" \
+  'applied 4 suggestion(s): uc_loose.lp -> uc_applied.lp' 'identical to uc_tight.lp apart from the comment line'
+
 # --- 4. an unbounded big-M, and the integrality leak ------------------------------------
 step unbounded 0 "lp_parser diagnostics uc_unbounded.lp --code big-m-unbounded | $BRIEF" \
   "Big-M row 'swing' uses M = 5000 but 'up' has no finite upper bound, so M cannot be checked" \
@@ -159,11 +163,11 @@ python3 "$here/models/gen_weak.py" --check "$here/models" >/dev/null
 step gen_weak 0 "python3 '$here/models/gen_weak.py' --check '$here/models'"
 
 # --- 6. comparing versions ---------------------------------------------------------------
-step summary_improved 0 "lp_diff --summary uc_loose.lp uc_tight.lp | sed -n '/^Diagnostics:/,\$p'" \
-  '  uc_loose.lp: 0 errors, 0 warnings, 5 info' '  uc_tight.lp: 0 errors, 0 warnings, 1 info'
-step summary_regressed 0 "lp_diff --summary uc_tight.lp uc_regressed.lp | sed -n '/^Diagnostics:/,\$p'" \
-  '  uc_tight.lp: 0 errors, 0 warnings, 1 info' '  uc_regressed.lp: 0 errors, 1 warnings, 2 info'
-step diff_regressed 1 "lp_parser diff uc_tight.lp uc_regressed.lp | sed -n '/^Variables added/,\$p' | grep -v '^Objectives'" \
+step summary_improved 0 "lp_diff --summary uc_loose.lp uc_tight.lp 2>/dev/null" \
+  'Constraints:  +0   -0   ~4   >0   (3 unchanged)' '  uc_loose.lp: 0 errors, 0 warnings, 5 info' '  uc_tight.lp: 0 errors, 0 warnings, 1 info'
+step summary_regressed 0 "lp_diff --summary uc_tight.lp uc_regressed.lp 2>/dev/null" \
+  'Variables:    +3   -0   ~0   >0   (8 unchanged)' '  uc_tight.lp: 0 errors, 0 warnings, 1 info' '  uc_regressed.lp: 0 errors, 1 warnings, 2 info'
+step diff_regressed 1 "lp_parser diff uc_tight.lp uc_regressed.lp | sed -n '/^Variables added/,/^Objectives added/p'" \
   'Variables added (3):' 'Constraints added (2):' 'cap_2: 1 coefficient change(s)'
 step regression_ok 0 "./regression-check.sh uc_loose.lp uc_tight.lp" \
   'big-m-loose                             4      0' 'warnings + errors                       0      0'
@@ -177,11 +181,11 @@ step regression_unparsable_new 2 "printf 'this is not a model\n' > broken.lp; ./
   'could not read broken.lp'
 step regression_unparsable_base 2 "./regression-check.sh broken.lp uc_tight.lp" 'could not read broken.lp'
 gate() {
-  lp_diff --summary "$1" "$2" | sed -n "s/^  $2: \\([0-9]*\\) errors, \\([0-9]*\\) warnings.*/\\1 \\2/p" |
+  lp_diff --summary "$1" "$2" 2>/dev/null | sed -n "s/^  $2: \\([0-9]*\\) errors, \\([0-9]*\\) warnings.*/\\1 \\2/p" |
     { read -r errors warnings; test "$errors" -eq 0 && test "$warnings" -eq 0; }
 }
-step gate_clean 0 "gate uc_loose.lp uc_tight.lp"
-step gate_regressed 1 "gate uc_tight.lp uc_regressed.lp"
+step gate_clean 0 "gate uc_loose.lp uc_tight.lp; echo \"exit \$?\"" 'exit 0'
+step gate_regressed 0 "gate uc_tight.lp uc_regressed.lp; echo \"exit \$?\"" 'exit 1'
 
 # --- 7. agents and CI --------------------------------------------------------------------
 step json_summary 0 "lp_parser diagnostics uc_census.lp --format json | jq -c .summary" \
