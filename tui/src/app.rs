@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lp_parser_rs::interner::NameId;
 use lp_parser_rs::problem::LpProblem;
@@ -91,6 +91,9 @@ pub enum FlashLevel {
     Err,
 }
 
+/// How long a flash that expires stays in the status bar.
+const FLASH_DURATION: Duration = Duration::from_millis(1500);
+
 /// Status-bar flash state (it began as the yank confirmation, hence the name).
 pub struct YankState {
     /// When the flash was raised; `None` when no flash is showing.
@@ -105,6 +108,17 @@ impl YankState {
     /// Whether the flash clears itself on a timer (everything but errors).
     pub(crate) const fn expires(&self) -> bool {
         self.flash.is_some() && !matches!(self.level, FlashLevel::Err)
+    }
+
+    /// Clear a flash that has outlived its time. Returns whether it did, so the
+    /// caller paints the frame without it. A standing error never expires.
+    pub(crate) fn expire(&mut self, now: Instant) -> bool {
+        let Some(raised) = self.flash else { return false };
+        if self.expires() && now.saturating_duration_since(raised) >= FLASH_DURATION {
+            self.clear();
+            return true;
+        }
+        false
     }
 
     /// Drop the flash.
@@ -1826,8 +1840,9 @@ impl App {
     /// in response to input, so the main loop skips idle-tick repaints.
     #[allow(clippy::missing_const_for_fn)] // const only without the editor feature
     pub fn is_animating(&self) -> bool {
-        self.yank.expires()
-            || self.watch.is_reloading()
+        // A flash is not animation: it is painted once when raised and once
+        // when it expires (see `YankState::expire`), not on every tick between.
+        self.watch.is_reloading()
             || matches!(self.solver.state, SolveState::Running { .. } | SolveState::RunningBoth { .. })
             || matches!(self.solver.diagnosis, DiagnosisState::Running { .. })
             || matches!(self.analysis, AnalysisState::Running { .. })
@@ -2516,7 +2531,7 @@ mod tests {
     fn an_error_flash_stays_until_the_next_key_press() {
         let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
         app.flash_ok("Yanked: x");
-        assert!(app.yank.expires() && app.is_animating(), "a success expires on the timer");
+        assert!(app.yank.expires() && !app.is_animating(), "a success expires on the timer, without per-tick repaints");
 
         app.flash_error("CSV export failed: disk full");
         assert_eq!(app.yank.level, FlashLevel::Err);
