@@ -313,6 +313,8 @@ fn format_count_row(label: &str, counts: &DiffCounts, is_total: bool, show_renam
             3 => (counts.renamed, Style::default().fg(t.renamed)),
             _ => (counts.total(), entries_style),
         };
+        // A zero is the absence of a change, so it must not wear that change's colour.
+        let style = if value == 0 && index < 4 { Style::default().fg(t.muted) } else { style };
         spans.push(Span::styled(format!("{value:>width$}"), style));
     }
     Line::from(spans)
@@ -376,11 +378,10 @@ fn comparison_row_str(lines: &mut Vec<Line<'static>>, label: &str, label_width: 
     ]));
 }
 
-/// A density (a fraction) as a percentage, in the shared number format —
-/// the same in the inspect and diff summaries, and never rounded to `0.00%`
-/// for a sparse model.
+/// A density (a fraction) as a percentage, in the shared percentage format —
+/// the same in the inspect and diff summaries and the other panes.
 fn density(fraction: f64) -> String {
-    format!("{}%", crate::format::fmt_num(fraction * 100.0))
+    crate::format::fmt_percent(fraction * 100.0)
 }
 
 /// Difference between two fractions in percentage points.
@@ -585,6 +586,20 @@ mod tests {
         assert_eq!(delta_colour_i64(-3), t.secondary_accent);
         assert_eq!(delta_colour_i64(0), t.muted);
         assert_ne!(delta_colour_i64(3), t.added, "a rise is not a verdict");
+    }
+
+    #[test]
+    fn a_zero_count_is_muted_and_a_real_one_keeps_its_kind_colour() {
+        let t = theme();
+        let counts = DiffCounts { added: 0, removed: 2, modified: 0, renamed: 0, ..DiffCounts::default() };
+        let line = format_count_row("Variables", &counts, false, true);
+        let colour_of = |text: &str| line.spans.iter().find(|span| span.content.trim() == text).and_then(|span| span.style.fg);
+        // Columns are Added, Removed, Modified, Renamed, Entries: the zeros come first.
+        let colours: Vec<_> = line.spans.iter().skip(1).map(|span| span.style.fg).collect();
+        assert_eq!(colours[0], Some(t.muted), "zero added is muted");
+        assert_eq!(colours[1], Some(t.removed), "two removed keeps the removal colour");
+        assert_eq!(colours[2], Some(t.muted), "zero modified is muted");
+        assert_eq!(colour_of("2"), Some(t.removed));
     }
 
     #[test]

@@ -70,6 +70,9 @@ pub struct StatusBarParams<'a> {
     pub section_counts: &'a DiffCounts,
     pub filter_label: &'a str,
     pub filter_count: usize,
+    /// Whether the filter segment applies: only the lists are filtered, and
+    /// nothing behind an overlay is.
+    pub show_filter: bool,
     pub detail_position: Option<&'a DetailPosition>,
     pub yank_flash: Option<&'a YankFlash<'a>>,
     pub ignore_order: bool,
@@ -178,12 +181,10 @@ pub fn draw_status_bar(frame: &mut Frame, area: Rect, params: &StatusBarParams<'
         segments.push(vec![Span::styled(format!(" {}", inspect.file), Style::default().fg(t.accent).add_modifier(Modifier::BOLD))]);
         segments.push(vec![Span::styled(format!("{} {}", inspect.entry_count, inspect.section_label), Style::default().fg(t.text))]);
     } else {
-        // No changes is a quiet fact, not a headline.
-        let changes_style = if params.total_changes == 0 {
-            Style::default().fg(t.muted)
-        } else {
-            Style::default().fg(t.added).add_modifier(Modifier::BOLD)
-        };
+        // No changes is a quiet fact, not a headline; a total is not an
+        // addition, so it must not borrow the addition colour.
+        let changes_style =
+            if params.total_changes == 0 { Style::default().fg(t.muted) } else { Style::default().fg(t.text).add_modifier(Modifier::BOLD) };
         segments.push(vec![Span::styled(format!(" {}", crate::format::plural(params.total_changes, "change", "changes")), changes_style)]);
         let counts = params.section_counts;
         let mut kinds = vec![
@@ -200,10 +201,12 @@ pub fn draw_status_bar(frame: &mut Frame, area: Rect, params: &StatusBarParams<'
             kinds.push(Span::styled(format!("{}{}", crate::glyphs::renamed(), counts.renamed), Style::default().fg(t.renamed)));
         }
         segments.push(kinds);
-        segments.push(vec![
-            Span::styled("filter:", Style::default().fg(t.muted)),
-            Span::styled(format!("{} ({})", params.filter_label, params.filter_count), Style::default().fg(t.modified)),
-        ]);
+        if params.show_filter {
+            segments.push(vec![
+                Span::styled("filter:", Style::default().fg(t.muted)),
+                Span::styled(format!("{} ({})", params.filter_label, params.filter_count), Style::default().fg(t.modified)),
+            ]);
+        }
     }
     if params.ignore_order {
         segments.push(vec![Span::styled("ignoring order", Style::default().fg(t.modified))]);
@@ -276,6 +279,7 @@ mod tests {
             section_counts: &counts,
             filter_label: "All",
             filter_count: 0,
+            show_filter: true,
             detail_position: None,
             yank_flash: None,
             ignore_order: false,
@@ -301,8 +305,35 @@ mod tests {
 
         let (text, cell) = render_counts(1, 2);
         assert!(text.contains("1 change "), "singular for one: {text:?}");
-        assert_eq!(cell.fg, theme().added);
+        assert_eq!(cell.fg, theme().text, "a total is body text, not the addition colour");
         assert!(text.contains("\u{21c4}2"), "renames carry the swap arrow: {text:?}");
+    }
+
+    #[test]
+    fn the_filter_segment_shows_only_where_it_applies() {
+        let counts = DiffCounts::default();
+        let text_for = |show_filter: bool| {
+            let params = StatusBarParams {
+                total_changes: 0,
+                section_counts: &counts,
+                filter_label: "All",
+                filter_count: 0,
+                show_filter,
+                detail_position: None,
+                yank_flash: None,
+                ignore_order: false,
+                sort_label: None,
+                tolerance_label: None,
+                watch_reloading: None,
+                inspect: None,
+                hints: "?:help",
+            };
+            let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 1)).expect("test terminal");
+            terminal.draw(|frame| draw_status_bar(frame, frame.area(), &params)).expect("draws");
+            terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect::<String>()
+        };
+        assert!(text_for(true).contains("filter:All (0)"));
+        assert!(!text_for(false).contains("filter:"));
     }
 
     #[test]

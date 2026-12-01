@@ -31,4 +31,4 @@ expression: terminal.backend()
 "│         ╰──────────────────────────────────────────────────────────────────────────────╯         │"
 "│                  │  General                      0           0           —                       │"
 "╰──────────────────┴───────────────────────────────────────────────────────────────────────────────╯"
-" 0 changes  │  +0 -0 ~0  │  filter:All (0)        ↓/↑:move · Tab:complete · Enter:jump · Esc:cancel "
+" 0 changes  │  +0 -0 ~0                           ↓/↑:move · Tab:complete · Enter:jump · Esc:cancel "

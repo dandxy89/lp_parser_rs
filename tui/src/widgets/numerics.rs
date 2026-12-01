@@ -170,7 +170,7 @@ fn ratio_cell(ratio: Option<f64>) -> String {
 
 /// Format a density value with a trailing linear gauge, padded to the value column.
 fn density_cell(density: f64) -> String {
-    let value = format!("{:.4}%", density * 100.0);
+    let value = crate::format::fmt_percent(density * 100.0);
     format!("{:>VALUE_WIDTH$}", format!("{value} {}", gauge_bar(density, GAUGE_CELLS)))
 }
 

@@ -319,7 +319,8 @@ fn draw_status(
     total_changes: usize,
     filter_count: usize,
 ) {
-    let detail_pos = if app.focus == Focus::Detail && app.layout.detail_content_lines > 0 {
+    // Behind an overlay the detail is not what the keys scroll.
+    let detail_pos = if app.focus == Focus::Detail && app.layout.detail_content_lines > 0 && !app.has_overlay() {
         Some(status_bar::DetailPosition { scroll: app.detail_scroll, content_lines: app.layout.detail_content_lines })
     } else {
         None
@@ -393,6 +394,8 @@ fn draw_status(
             section_counts: &section_counts,
             filter_label: app.filter.label(),
             filter_count,
+            show_filter: matches!(app.active_section, Section::Variables | Section::Constraints | Section::Objectives)
+                && !app.has_overlay(),
             detail_position: detail_pos.as_ref(),
             yank_flash: yank_flash.as_ref(),
             ignore_order: app.ignore_order,

@@ -171,7 +171,13 @@ fn model_block(lines: &mut Vec<Line<'static>>, diagnostics: &Diagnostics) {
     field(
         lines,
         "size",
-        format!("{} rows \u{00d7} {} cols, {} nonzeros ({density:.2}% dense)", diagnostics.rows, diagnostics.cols, diagnostics.nnz),
+        format!(
+            "{} rows \u{00d7} {} cols, {} nonzeros ({} dense)",
+            diagnostics.rows,
+            diagnostics.cols,
+            diagnostics.nnz,
+            crate::format::fmt_percent(density)
+        ),
         Style::default().fg(t.text),
     );
 
