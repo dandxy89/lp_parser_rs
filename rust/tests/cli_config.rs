@@ -191,9 +191,9 @@ fn the_config_command_prints_text_with_sources() {
     let output = sandbox.run(&["config", "--model", &sandbox.model()]);
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(output.status.success(), "{}", stderr(&output));
-    assert!(text.contains("tui.theme = \"mono\""), "{text}");
+    assert!(text.contains("[tui]") && text.contains("theme") && text.contains("= \"mono\""), "{text}");
     assert!(text.contains("repo ") && text.contains(".lp.toml"), "{text}");
-    assert!(text.contains("diagnostics.big_m_min_ratio = 2.0") && text.contains("default"), "{text}");
+    assert!(text.contains("big_m_min_ratio") && text.contains("= 2.0") && text.contains("# default"), "{text}");
 }
 
 #[test]

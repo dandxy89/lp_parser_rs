@@ -113,13 +113,13 @@ fn show(args: &ConfigArgs, options: Options) -> Result<(), BoxError> {
         }
         let mut section = "";
         for entry in &entries {
-            let (head, _) = entry.key.split_once('.').unwrap_or((&entry.key, ""));
+            let (head, name) = entry.key.split_once('.').unwrap_or((&entry.key, ""));
             if head != section {
                 writeln!(writer, "\n[{head}]")?;
                 section = head;
             }
             let value = entry.value.as_ref().map_or_else(|| "(unset)".to_owned(), config::render);
-            writeln!(writer, "{} = {value:<12} # {}", entry.key, entry.source)?;
+            writeln!(writer, "{name:<32} = {value:<24} # {}", entry.source)?;
         }
         writer.finish()?;
         return Ok(());
