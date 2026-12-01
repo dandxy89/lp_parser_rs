@@ -23,8 +23,13 @@ struct Harness {
 }
 
 impl Harness {
+    /// A server that reads no user configuration file, whatever the developer's home holds.
     fn start() -> Self {
-        let (service, socket) = lp_lsp::service();
+        Self::start_with_env(lp_lsp::config::files::Env::default())
+    }
+
+    fn start_with_env(env: lp_lsp::config::files::Env) -> Self {
+        let (service, socket) = lp_lsp::service_with_env(env);
         let (tx, notifications) = mpsc::unbounded_channel();
         let (mut requests, mut responses) = socket.split();
         // Play the client: forward notifications and server requests, answer
@@ -1506,4 +1511,79 @@ mod real_solver {
         assert!(outcome.is_ok() || outcome.as_ref().is_err_and(|e| code(e) == -32800), "{outcome:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// A temporary repository (with `.git`) holding `.lp.toml` and a model, and the model's URI.
+fn repo_with(toml: &str, name: &str) -> (std::path::PathBuf, String) {
+    let dir = temp_dir(name);
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    std::fs::write(dir.join(".lp.toml"), toml).unwrap();
+    let model = dir.join("m.lp");
+    std::fs::write(&model, MODEL_TEXT).unwrap();
+    let uri = format!("file://{}", model.display());
+    (dir, uri)
+}
+
+async fn open_in(h: &mut Harness, uri: &str, options: Value) {
+    h.request("initialize", json!({ "capabilities": { "textDocument": { "publishDiagnostics": {} } }, "initializationOptions": options }))
+        .await;
+    h.notify("initialized", json!({})).await;
+    h.notify("textDocument/didOpen", json!({ "textDocument": { "uri": uri, "languageId": "lp", "version": 1, "text": MODEL_TEXT } })).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repo_file_configures_the_analysis_and_a_change_to_it_is_picked_up() {
+    let (dir, uri) = repo_with("[diagnostics]\ndisabled = [\"proportional-row\"]\n", "repo-file");
+    let mut h = Harness::start();
+    open_in(&mut h, &uri, json!({ "lp": { "semantic": { "debounceMs": 0 } } })).await;
+    let found = h.diagnostics_where(&uri, 1, |d| d.iter().any(|x| x["code"] == "large-coefficient")).await;
+    assert!(with_code(&found, "proportional-row").is_empty(), "disabled by .lp.toml: {found:?}");
+    assert_eq!(with_code(&found, "row-infeasible-by-bounds").len(), 1, "other findings stay");
+
+    // Edit the file and tell the server, as a watching client would.
+    std::fs::write(dir.join(".lp.toml"), "[diagnostics]\nheuristics = false\n").unwrap();
+    h.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({ "changes": [{ "uri": format!("file://{}", dir.join(".lp.toml").display()), "type": 2 }] }),
+    )
+    .await;
+    let after = h
+        .diagnostics_where(&uri, 1, |d| {
+            d.iter().any(|x| x["code"] == "proportional-row") && !d.iter().any(|x| x["code"] == "large-coefficient")
+        })
+        .await;
+    assert_eq!(with_code(&after, "proportional-row").len(), 1, "re-enabled once the file no longer disables it: {after:?}");
+    assert_eq!(h.request("shutdown", Value::Null).await, Value::Null);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn client_settings_override_the_repo_file_per_key() {
+    let (dir, uri) = repo_with("[diagnostics]\ndisabled = [\"proportional-row\"]\nheuristics = false\n", "client-over-file");
+    let mut h = Harness::start();
+    let options = json!({ "lp": { "semantic": { "debounceMs": 0 }, "analysis": { "severityOverrides": { "proportional-row": "hint" } } } });
+    open_in(&mut h, &uri, options).await;
+    let found = h.diagnostics_where(&uri, 1, |d| d.iter().any(|x| x["code"] == "proportional-row")).await;
+    assert_eq!(with_code(&found, "proportional-row")[0]["severity"], 4, "the client's override beats the file's `off`");
+    assert!(with_code(&found, "large-coefficient").is_empty(), "a file key the client does not set stays: heuristics are off");
+    assert_eq!(h.request("shutdown", Value::Null).await, Value::Null);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_user_file_applies_and_the_repo_file_overrides_it() {
+    let (dir, uri) = repo_with("[diagnostics]\nheuristics = true\n", "user-file");
+    let home = temp_dir("user-file-home");
+    std::fs::create_dir_all(home.join(".config/lp")).unwrap();
+    std::fs::write(home.join(".config/lp/config.toml"), "[diagnostics]\nheuristics = false\ndisabled = [\"row-infeasible-by-bounds\"]\n")
+        .unwrap();
+    let env = lp_lsp::config::files::Env { home: Some(home.clone()), ..lp_lsp::config::files::Env::default() };
+    let mut h = Harness::start_with_env(env);
+    open_in(&mut h, &uri, json!({ "lp": { "semantic": { "debounceMs": 0 } } })).await;
+    let found = h.diagnostics_where(&uri, 1, |d| d.iter().any(|x| x["code"] == "proportional-row")).await;
+    assert!(with_code(&found, "row-infeasible-by-bounds").is_empty(), "disabled by the user file: {found:?}");
+    assert_eq!(with_code(&found, "large-coefficient").len(), 1, "the repo file turns heuristics back on");
+    assert_eq!(h.request("shutdown", Value::Null).await, Value::Null);
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
 }

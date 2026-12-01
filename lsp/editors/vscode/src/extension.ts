@@ -11,6 +11,7 @@ import {
 } from 'vscode-languageclient/node';
 import { publishCapabilities } from './commands';
 import { LpRequest, parseLpCapabilities } from './pure/capabilities';
+import { withExplicitSettings } from './pure/explicitSettings';
 import { chooseServer, RESTRICTED_NO_SERVER, ServerChoice } from './pure/serverPath';
 import { CONVERT_FROM_MPS } from './pure/mps';
 import { createModelClient } from './modelClient';
@@ -102,6 +103,12 @@ function serverPath(): ServerChoice | undefined {
   });
 }
 
+/** Every setting the extension contributes, from its `package.json`. */
+function configurationProperties(): Record<string, unknown> {
+  const packageJson = extensionContext.extension.packageJSON as { contributes?: { configuration?: { properties?: Record<string, unknown> } } };
+  return packageJson.contributes?.configuration?.properties ?? {};
+}
+
 /** `undefined` (after telling the user) when Restricted Mode leaves no server that may run. */
 function createClient(): { client: LanguageClient; command: string } | undefined {
   const choice = serverPath();
@@ -133,6 +140,25 @@ function createClient(): { client: LanguageClient; command: string } | undefined
     outputChannel,
     initializationOptions: { workspaceTrusted: vscode.workspace.isTrusted },
     middleware: {
+      // The server layers `.lp.toml` files under these settings, so send only what the
+      // user set for the sections the files can configure, not VS Code's defaults.
+      workspace: {
+        configuration: async (params, token, next) => {
+          const items = await next(params, token);
+          if (!Array.isArray(items)) {
+            return items;
+          }
+          const properties = Object.keys(configurationProperties());
+          return items.map((item: unknown, index: number) => {
+            if (params.items[index]?.section !== 'lp') {
+              return item;
+            }
+            const scope = params.items[index].scopeUri === undefined ? undefined : vscode.Uri.parse(params.items[index].scopeUri);
+            const lp = vscode.workspace.getConfiguration('lp', scope);
+            return withExplicitSettings(item, properties, (key) => lp.inspect(key));
+          });
+        },
+      },
       // The client registers every command the server advertises; this hook
       // supplies the active document when a command is run from the palette
       // and presents markdown reports.

@@ -15,6 +15,7 @@ use tower_lsp_server::ls_types::*;
 use tower_lsp_server::{Client, LanguageServer};
 
 use crate::config::Config;
+use crate::config::files::Env;
 use crate::document::Document;
 use crate::features::{
     code_action, code_lens, commands, completion, diagnostics, folding, format, hierarchy, hover, inlay, navigation, rename, selection,
@@ -26,8 +27,9 @@ use crate::solution::{Solution, SolutionSettings};
 use crate::{semantic, workspace};
 
 mod custom;
+mod layers;
 
-pub use custom::{SolutionChanged, SolutionChangedParams, service};
+pub use custom::{SolutionChanged, SolutionChangedParams, service, service_with_env};
 
 /// Client capabilities the server adapts to.
 #[derive(Debug, Clone, Copy, Default)]
@@ -60,6 +62,14 @@ struct State {
     /// followed by stale diagnostics.
     publishing: tokio::sync::Mutex<()>,
     config: RwLock<Config>,
+    /// The `lp` section as the client last sent it, before any file is layered under it.
+    client_settings: RwLock<Value>,
+    /// Where configuration files are looked up.
+    env: Env,
+    /// Files loaded per start directory (`None`: the user file alone); cleared when one changes.
+    file_layers: Mutex<HashMap<layers::Start, Arc<layers::FileLayer>>>,
+    /// Layering failures already reported, so a bad combination is logged once, not per request; cleared with `file_layers`.
+    layer_conflicts: Mutex<HashSet<String>>,
     encoding: RwLock<Encoding>,
     caps: RwLock<ClientCaps>,
     roots: RwLock<Vec<PathBuf>>,
@@ -121,10 +131,16 @@ enum Trigger {
 }
 
 impl Backend {
-    /// Create a backend bound to `client`.
+    /// Create a backend bound to `client`, reading configuration files from the process environment.
     #[must_use]
     pub fn new(client: Client) -> Self {
-        Self { client, state: Arc::new(State::default()) }
+        Self::with_env(client, Env::from_process())
+    }
+
+    /// Create a backend that looks for the user's configuration file as `env` says.
+    #[must_use]
+    pub fn with_env(client: Client, env: Env) -> Self {
+        Self { client, state: Arc::new(State { env, ..State::default() }) }
     }
 
     fn config(&self) -> Config {
@@ -208,7 +224,7 @@ impl Backend {
             return;
         }
         let Some(doc) = read(&self.state.open).get(uri).cloned() else { return };
-        let config = self.config();
+        let config = self.config_for(uri).await;
         let version = doc.version;
         let solution = self.solution(uri);
         match self.run(move || diagnostics::compute_with(&doc, &config, solution.as_deref())).await {
@@ -243,7 +259,7 @@ impl Backend {
         write(&self.state.generations).insert(uri.clone(), generation);
         let this = self.clone();
         tokio::spawn(async move {
-            let config = this.config();
+            let config = this.config_for(&uri).await;
             if trigger == Trigger::Edit {
                 tokio::time::sleep(Duration::from_millis(config.semantic.debounce_ms)).await;
             }
@@ -342,13 +358,17 @@ impl Backend {
     }
 
     async fn apply_config(&self, value: Value) {
-        if let Err(message) = self.apply_solver_settings(&value) {
+        // The solver helper may come from the user file, so the global settings are layered under it.
+        let with_user_file = self.under_user_file(&value).await;
+        if let Err(message) = self.apply_solver_settings(&with_user_file) {
             self.log(MessageType::ERROR, &message).await;
             self.client.show_message(MessageType::ERROR, message).await;
         }
+        let value_for_files = value.clone();
         match Config::from_value(value) {
             Ok(config) => {
                 *write(&self.state.config) = config;
+                *write(&self.state.client_settings) = value_for_files;
                 self.state.config_epoch.fetch_add(1, Ordering::Relaxed);
             }
             Err(message) => {
@@ -392,6 +412,16 @@ impl Backend {
                 self.log(MessageType::ERROR, format!("indexing task failed: {e}")).await;
                 true
             }
+        }
+    }
+
+    /// A `.lp.toml` changed on disk: read the files again and redo every open document's analysis.
+    async fn reload_files(&self) {
+        self.forget_files();
+        self.state.config_epoch.fetch_add(1, Ordering::Relaxed);
+        let uris: Vec<Uri> = read(&self.state.open).keys().cloned().collect();
+        for uri in uris {
+            self.schedule_semantic(uri, Trigger::Save);
         }
     }
 
@@ -479,7 +509,10 @@ impl Backend {
             return;
         }
         let options = DidChangeWatchedFilesRegistrationOptions {
-            watchers: vec![FileSystemWatcher { glob_pattern: GlobPattern::String("**/*.{lp,LP,Lp,lP}".to_owned()), kind: None }],
+            watchers: vec![
+                FileSystemWatcher { glob_pattern: GlobPattern::String("**/*.{lp,LP,Lp,lP}".to_owned()), kind: None },
+                FileSystemWatcher { glob_pattern: GlobPattern::String(format!("**/{}", lp_parser_rs::config::REPO_FILE_NAME)), kind: None },
+            ],
         };
         let register_options = match serde_json::to_value(options) {
             Ok(value) => value,
@@ -494,7 +527,7 @@ impl Backend {
             register_options: Some(register_options),
         };
         if let Err(e) = self.client.register_capability(vec![registration]).await {
-            self.log(MessageType::WARNING, format!("cannot watch *.lp files: {e}")).await;
+            self.log(MessageType::WARNING, format!("cannot watch *.lp and .lp.toml files: {e}")).await;
         }
     }
 
@@ -764,6 +797,8 @@ impl LanguageServer for Backend {
     }
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
+        // A settings change is also the moment to re-read the user file.
+        self.forget_files();
         if self.caps().configuration {
             self.load_config().await;
         } else {
@@ -781,6 +816,12 @@ impl LanguageServer for Backend {
     }
 
     async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
+        let config_changed = params.changes.iter().any(|change| {
+            change.uri.to_file_path().is_some_and(|path| path.file_name().is_some_and(|name| name == lp_parser_rs::config::REPO_FILE_NAME))
+        });
+        if config_changed {
+            self.reload_files().await;
+        }
         for change in params.changes {
             self.file_changed(&change.uri, change.typ == FileChangeType::DELETED).await;
         }
@@ -822,11 +863,16 @@ impl LanguageServer for Backend {
                 .map(|(key, doc)| (Arc::clone(doc), format!("{epoch}.{}", indexed.revision(key).unwrap_or(0))))
                 .collect()
         };
-        let config = self.config();
+        let mut with_config = Vec::with_capacity(docs.len());
+        for (doc, result_id) in docs {
+            let config = self.config_for(&doc.uri).await;
+            with_config.push((doc, result_id, config));
+        }
         let items = self
             .run(move || {
-                docs.into_iter()
-                    .map(|(doc, result_id)| {
+                with_config
+                    .into_iter()
+                    .map(|(doc, result_id, config)| {
                         let uri = doc.uri.clone();
                         if previous.get(&workspace::key(&uri)) == Some(&result_id) {
                             WorkspaceDocumentDiagnosticReport::Unchanged(WorkspaceUnchangedDocumentDiagnosticReport {
@@ -869,7 +915,7 @@ impl LanguageServer for Backend {
 
     async fn diagnostic(&self, params: DocumentDiagnosticParams) -> Result<DocumentDiagnosticReportResult> {
         let doc = self.document_or_error(&params.text_document.uri)?;
-        let config = self.config();
+        let config = self.config_for(&params.text_document.uri).await;
         let solution = self.solution(&params.text_document.uri);
         let items = self.run(move || diagnostics::compute_with(&doc, &config, solution.as_deref())).await?;
         Ok(DocumentDiagnosticReportResult::Report(DocumentDiagnosticReport::Full(RelatedFullDocumentDiagnosticReport {
@@ -1091,7 +1137,7 @@ impl LanguageServer for Backend {
             .parse()
             .map_err(|e| Error::invalid_params(format!("invalid document URI: {e}")))?;
         let doc = self.document_or_error(&uri)?;
-        let config = self.config();
+        let config = self.config_for(&uri).await;
         // Commands parse the whole model; keep them off the async workers.
         let result = self.run(move || commands::execute(&params.command, &doc, &config)).await?;
         self.finish_command(result).await

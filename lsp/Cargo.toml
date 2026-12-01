@@ -41,7 +41,7 @@ solver-tests = ["server"]
 lp-highs = { version = "0.1.0", path = "../solver", default-features = false }
 # 5.1 is the first release with `DiagnosticCode`, `DiagnosticsConfig` and `LpProblem::diagnostics_with_config`.
 # `rust/Cargo.toml` is already at 5.1.0 so the path dependency satisfies this floor; release-please keeps it there.
-lp_parser_rs = { version = "5.1.0", path = "../rust", features = ["diff", "serde"] }
+lp_parser_rs = { version = "5.1.0", path = "../rust", features = ["config", "diff", "serde"] }
 rustc-hash = "2.1.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"

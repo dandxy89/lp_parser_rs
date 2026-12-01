@@ -26,4 +26,4 @@ pub use document::Document;
 pub use index::SymbolIndex;
 pub use position::{Encoding, LineIndex};
 #[cfg(feature = "server")]
-pub use server::{Backend, service};
+pub use server::{Backend, service, service_with_env};
