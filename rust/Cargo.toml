@@ -79,3 +79,7 @@ ignored = ["lalrpop"]
 
 [lints]
 workspace = true
+
+[[test]]
+name = "cli_diagnostics"
+required-features = ["cli", "serde"]
