@@ -87,3 +87,7 @@ workspace = true
 name = "cli_diagnostics"
 required-features = ["cli", "serde"]
 
+[[test]]
+name = "cli_config"
+required-features = ["cli", "serde"]
+

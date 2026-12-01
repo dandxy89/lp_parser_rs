@@ -3,6 +3,7 @@
 
 mod cli;
 mod diagnostics;
+mod settings;
 
 use std::fs;
 use std::io::{self, Stdout, Write};
@@ -15,7 +16,7 @@ use cli::DiffArgs;
 use cli::{AnalyzeArgs, Cli, Commands, ConvertArgs, ConvertFormat, InfoArgs, OutputFormat, ParseArgs};
 #[cfg(feature = "lp-solvers")]
 use cli::{SolveArgs, Solver};
-use lp_parser_rs::analysis::{AnalysisConfig, IssueSeverity};
+use lp_parser_rs::analysis::IssueSeverity;
 #[cfg(feature = "diff")]
 use lp_parser_rs::diff::{DiffOptions, DiffTol, LpDiff};
 use lp_parser_rs::model::{Constraint, VariableKind};
@@ -97,22 +98,26 @@ fn cmd_info(args: &InfoArgs, verbose: bool) -> Result<(), BoxError> {
 }
 
 /// Returns `ExitCode` 1 when any error-severity issue is found (CI gating), 0 otherwise.
-fn cmd_analyze(args: AnalyzeArgs, verbose: bool) -> Result<ExitCode, BoxError> {
+fn cmd_analyze(args: AnalyzeArgs, verbose: bool, options: settings::Options) -> Result<ExitCode, BoxError> {
+    let loaded = settings::load(options, Some(&args.file))?;
     let problem = read_problem(&args.file)?;
 
     if verbose {
         eprintln!("Analyzing file: {}", args.file.display());
     }
 
-    if args.small_coeff_threshold > args.large_coeff_threshold {
-        return Err("--small-coeff-threshold must not exceed --large-coeff-threshold".into());
+    let mut config = loaded.config.diagnostics().config.thresholds;
+    config.large_coefficient_threshold = args.large_coeff_threshold.unwrap_or(config.large_coefficient_threshold);
+    config.small_coefficient_threshold = args.small_coeff_threshold.unwrap_or(config.small_coefficient_threshold);
+    config.large_rhs_threshold = args.large_rhs_threshold.unwrap_or(config.large_rhs_threshold);
+    config.coefficient_ratio_threshold = args.ratio_threshold.unwrap_or(config.coefficient_ratio_threshold);
+    if config.small_coefficient_threshold > config.large_coefficient_threshold {
+        return Err(format!(
+            "the small coefficient threshold ({}) must not exceed the large one ({})",
+            config.small_coefficient_threshold, config.large_coefficient_threshold
+        )
+        .into());
     }
-    let config = AnalysisConfig {
-        large_coefficient_threshold: args.large_coeff_threshold,
-        small_coefficient_threshold: args.small_coeff_threshold,
-        large_rhs_threshold: args.large_rhs_threshold,
-        coefficient_ratio_threshold: args.ratio_threshold,
-    };
 
     let analysis = problem.analyze_with_config(&config);
 
@@ -438,24 +443,36 @@ fn build_diff_json(args: &DiffArgs, p1: &LpProblem, p2: &LpProblem, diff: &LpDif
 /// Returns `ExitCode` 0 when the problems match, 1 when differences were found
 /// (the GNU `diff` convention, so CI can gate on unexpected model changes).
 #[cfg(feature = "diff")]
-fn cmd_diff(args: &DiffArgs, verbose: bool) -> Result<ExitCode, BoxError> {
-    // Rename rules arrive as a flat list of PATTERN REPLACEMENT pairs.
+fn cmd_diff(args: &DiffArgs, verbose: bool, options: settings::Options) -> Result<ExitCode, BoxError> {
+    let loaded = settings::load(options, Some(&args.file1))?;
+    let configured = loaded.config.diff();
+    // Rename rules arrive as a flat list of PATTERN REPLACEMENT pairs; any on the
+    // command line replace those from a configuration file.
     if !args.rename.len().is_multiple_of(2) {
         return Err("--rename requires pairs of PATTERN REPLACEMENT".into());
     }
-    let rules: Vec<(regex::Regex, String)> = args
-        .rename
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| Ok::<_, BoxError>((regex::Regex::new(&c[0])?, c[1].clone())))
+    let pairs: Vec<(String, String)> = if args.rename.is_empty() {
+        configured.rename
+    } else {
+        args.rename.as_chunks::<2>().0.iter().map(|pair| (pair[0].clone(), pair[1].clone())).collect()
+    };
+    let rules: Vec<(regex::Regex, String)> = pairs
+        .into_iter()
+        .map(|(pattern, replacement)| {
+            regex::Regex::new(&pattern)
+                .map(|regex| (regex, replacement))
+                .map_err(|error| BoxError::from(format!("invalid rename pattern '{pattern}': {error}")))
+        })
         .collect::<Result<_, _>>()?;
 
-    let tol = DiffTol::new(args.abs_tol, args.rel_tol)?;
+    let tol = DiffTol::new(args.abs_tol.unwrap_or(configured.abs_tol), args.rel_tol.unwrap_or(configured.rel_tol))?;
 
     if verbose {
         eprintln!("Diffing {} vs {}", args.file1.display(), args.file2.display());
         eprintln!("abs_tol={} rel_tol={} rename_rules={}", tol.abs, tol.rel, rules.len());
+        for line in settings::describe_active(&loaded.config, &loaded.sources) {
+            eprintln!("config: {line}");
+        }
     }
 
     let p1 = read_problem(&args.file1)?;
@@ -709,14 +726,16 @@ impl Write for OutputWriter {
 /// no error-severity issues), 1 differences or analysis errors found, 2 failure.
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let config = settings::Options { disabled: cli.no_config, quiet: cli.quiet };
 
     let result = match cli.command {
         Commands::Parse(args) => cmd_parse(args, cli.verbose).map(|()| ExitCode::SUCCESS),
         Commands::Info(args) => cmd_info(&args, cli.verbose).map(|()| ExitCode::SUCCESS),
-        Commands::Analyze(args) => cmd_analyze(args, cli.verbose),
-        Commands::Diagnostics(args) => diagnostics::cmd_diagnostics(&args, cli.verbose),
+        Commands::Analyze(args) => cmd_analyze(args, cli.verbose, config),
+        Commands::Diagnostics(args) => diagnostics::cmd_diagnostics(&args, cli.verbose, config),
+        Commands::Config(args) => settings::cmd_config(&args, config),
         #[cfg(feature = "diff")]
-        Commands::Diff(args) => cmd_diff(&args, cli.verbose),
+        Commands::Diff(args) => cmd_diff(&args, cli.verbose, config),
         Commands::Convert(args) => cmd_convert(args, cli.verbose, cli.quiet).map(|()| ExitCode::SUCCESS),
         #[cfg(feature = "lp-solvers")]
         Commands::Solve(args) => cmd_solve(args, cli.verbose, cli.quiet).map(|()| ExitCode::SUCCESS),

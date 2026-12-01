@@ -8,8 +8,10 @@ use lp_parser_rs::analysis::{
     Certainty, DiagnosticCategory, DiagnosticCode, DiagnosticFilter, DiagnosticsConfig, IssueSeverity, MipStructure, ModelDiagnostic,
     ModelDiagnostics,
 };
+use lp_parser_rs::config::DiagnosticsSettings;
 
 use super::cli::{CategoryArg, CertaintyArg, DiagnosticsArgs, OutputFormat, SeverityArg};
+use super::settings::{self, Options};
 use super::{BoxError, OutputWriter, read_problem};
 
 /// The library severity a `--min-severity` value names; [`IssueSeverity`] orders `Info < Warning < Error`.
@@ -37,21 +39,33 @@ const fn category_of(arg: CategoryArg) -> DiagnosticCategory {
     }
 }
 
-/// Map the command-line thresholds onto the library configuration.
-fn build_config(args: &DiagnosticsArgs) -> Result<DiagnosticsConfig, BoxError> {
-    let mut config = DiagnosticsConfig::default();
-    config.thresholds.large_coefficient_threshold = args.large_coeff_threshold;
-    config.thresholds.small_coefficient_threshold = args.small_coeff_threshold;
-    config.thresholds.large_rhs_threshold = args.large_rhs_threshold;
-    config.thresholds.coefficient_ratio_threshold = args.ratio_threshold;
-    config.feasibility_tolerance = args.feasibility_tolerance;
-    config.big_m_min_ratio = args.big_m_ratio;
-    config.integrality_tolerance = args.integrality_tolerance;
-    config.propagation_rounds = args.propagation_rounds;
-    config.max_per_code = args.max_per_code;
+/// Lay the command-line flags over the configuration from files.
+fn build_config(args: &DiagnosticsArgs, mut config: DiagnosticsConfig) -> Result<DiagnosticsConfig, BoxError> {
+    let thresholds = &mut config.thresholds;
+    thresholds.large_coefficient_threshold = args.large_coeff_threshold.unwrap_or(thresholds.large_coefficient_threshold);
+    thresholds.small_coefficient_threshold = args.small_coeff_threshold.unwrap_or(thresholds.small_coefficient_threshold);
+    thresholds.large_rhs_threshold = args.large_rhs_threshold.unwrap_or(thresholds.large_rhs_threshold);
+    thresholds.coefficient_ratio_threshold = args.ratio_threshold.unwrap_or(thresholds.coefficient_ratio_threshold);
+    config.feasibility_tolerance = args.feasibility_tolerance.unwrap_or(config.feasibility_tolerance);
+    config.big_m_min_ratio = args.big_m_ratio.unwrap_or(config.big_m_min_ratio);
+    config.integrality_tolerance = args.integrality_tolerance.unwrap_or(config.integrality_tolerance);
+    config.propagation_rounds = args.propagation_rounds.unwrap_or(config.propagation_rounds);
+    config.max_per_code = args.max_per_code.unwrap_or(config.max_per_code);
     // Also rejects a small coefficient threshold above the large one.
     config.validate()?;
     Ok(config)
+}
+
+/// Which findings are reported: the flags where given, else the configuration files.
+fn build_filter(args: &DiagnosticsArgs, settings: &DiagnosticsSettings) -> Result<DiagnosticFilter, BoxError> {
+    let configured = settings.filter();
+    Ok(DiagnosticFilter {
+        min_severity: args.min_severity.map(severity_of).or(configured.min_severity),
+        certainty: args.certainty.map(certainty_of).or(configured.certainty),
+        category: args.category.map(category_of),
+        codes: parse_codes(&args.codes)?,
+        disabled: configured.disabled,
+    })
 }
 
 /// Parse the repeated `--code` values, rejecting unknown names.
@@ -64,17 +78,6 @@ fn parse_codes(raw: &[String]) -> Result<Vec<DiagnosticCode>, BoxError> {
             })
         })
         .collect()
-}
-
-/// The library filter the command-line selectors describe.
-fn build_filter(args: &DiagnosticsArgs, codes: Vec<DiagnosticCode>) -> DiagnosticFilter {
-    DiagnosticFilter {
-        min_severity: args.min_severity.map(severity_of),
-        certainty: args.certainty.map(certainty_of),
-        category: args.category.map(category_of),
-        codes,
-        disabled: Vec::new(),
-    }
 }
 
 /// Counts of the reported findings by severity.
@@ -92,13 +95,18 @@ impl Counts {
 }
 
 /// Run the command. Exit 1 when a reported finding has error severity.
-pub fn cmd_diagnostics(args: &DiagnosticsArgs, verbose: bool) -> Result<ExitCode, BoxError> {
+pub fn cmd_diagnostics(args: &DiagnosticsArgs, verbose: bool, options: Options) -> Result<ExitCode, BoxError> {
+    let loaded = settings::load(options, Some(&args.file))?;
     let problem = read_problem(&args.file)?;
     if verbose {
         eprintln!("Diagnosing file: {}", args.file.display());
+        for line in settings::describe_active(&loaded.config, &loaded.sources) {
+            eprintln!("config: {line}");
+        }
     }
-    let config = build_config(args)?;
-    let filter = build_filter(args, parse_codes(&args.codes)?);
+    let settings = loaded.config.diagnostics();
+    let config = build_config(args, settings.config.clone())?;
+    let filter = build_filter(args, &settings)?;
 
     let all: ModelDiagnostics = problem.diagnostics_with_config(&config)?;
     let structure = problem.mip_structure(&config)?;
