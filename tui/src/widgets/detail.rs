@@ -19,6 +19,20 @@ use crate::diff_model::{
 use crate::theme::theme;
 use crate::widgets::{ARROW, bold_text, fit_number, kind_colour, muted, panel_block, text, truncate_middle};
 
+thread_local! {
+    /// Whether panel titles may advertise `r:raw`. The search pop-up's preview
+    /// turns it off: there `r` types into the query, it does not open the raw view.
+    static RAW_HINT_ALLOWED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Run `draw` with the `r:raw` title hint suppressed, restoring it afterwards.
+pub fn without_raw_hint<T>(draw: impl FnOnce() -> T) -> T {
+    let previous = RAW_HINT_ALLOWED.replace(false);
+    let drawn = draw();
+    RAW_HINT_ALLOWED.set(previous);
+    drawn
+}
+
 /// Build the panel title: entity label, entry name (truncated and bold), the
 /// diff-kind badge in its kind colour, and the raw-view toggle hint where the
 /// raw side-by-side view applies (diff-mode constraints and objectives).
@@ -43,7 +57,7 @@ fn detail_title(entity_label: &str, name: &str, kind: Option<DiffKind>, raw_hint
     let fixed = BORDER + label.chars().count() + badge.chars().count() + 1;
     let room = (width as usize).saturating_sub(fixed);
     let hint_width = RAW_HINT.chars().count();
-    let raw_hint = raw_hint && room >= hint_width + MIN_NAME.min(name.chars().count());
+    let raw_hint = raw_hint && RAW_HINT_ALLOWED.get() && room >= hint_width + MIN_NAME.min(name.chars().count());
     let room = if raw_hint { room - hint_width } else { room };
 
     let name = truncate_middle(name, room.max(2));

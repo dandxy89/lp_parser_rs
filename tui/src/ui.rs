@@ -88,6 +88,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     // Below the minimum size the layout cannot render legibly — show a hint
     // rather than a broken UI.
     let full = frame.area();
+    app.layout.screen = full;
     if full.width < MIN_WIDTH || full.height < MIN_HEIGHT {
         draw_too_small(frame, full);
         return;

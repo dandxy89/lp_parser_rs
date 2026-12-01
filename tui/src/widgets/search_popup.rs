@@ -4,7 +4,7 @@
 //! - Top bar: search input with mode indicator and match count
 //! - Left pane: ranked results list with match highlighting and diff badges
 //! - Right pane: detail preview of the currently highlighted result
-//! - Bottom bar: hint line showing mode prefixes and Esc to cancel
+//! - Bottom bar: hint line showing the mode prefixes
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -45,16 +45,7 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
     let mode_label = mode.label();
     let match_count = app.search_popup.results.len();
 
-    // Vertical layout: top input (3 rows with border), optional regex error row,
-    // main content, bottom hints (3 rows with border).
-    let error_rows = u16::from(app.search_popup.regex_error.is_some());
-    let v_chunks = Layout::vertical([
-        Constraint::Length(3),          // search input bar
-        Constraint::Length(error_rows), // regex error line (collapsed when absent)
-        Constraint::Min(1),             // main content area
-        Constraint::Length(3),          // hint bar
-    ])
-    .split(popup);
+    let (v_chunks, h_chunks) = popup_layout(popup, app.search_popup.regex_error.is_some());
 
     // Top bar: search input
     draw_search_input(frame, v_chunks[0], &app.search_popup.query, mode_label, match_count);
@@ -68,13 +59,6 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(error_line), v_chunks[1]);
     }
 
-    // Main area: horizontal split into results list + detail preview
-    let h_chunks = Layout::horizontal([
-        Constraint::Percentage(40), // results list
-        Constraint::Percentage(60), // detail preview
-    ])
-    .split(v_chunks[2]);
-
     draw_results_list(
         frame,
         h_chunks[0],
@@ -87,6 +71,32 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
 
     // Bottom bar: hints
     draw_hints(frame, v_chunks[3]);
+}
+
+/// The pop-up's regions: `[input, regex error, main, hints]` stacked, and the
+/// main area split into `[results list, detail preview]`.
+fn popup_layout(popup: Rect, has_error: bool) -> (std::rc::Rc<[Rect]>, std::rc::Rc<[Rect]>) {
+    // Top input (3 rows with border), optional regex error row, main content,
+    // bottom hints (3 rows with border).
+    let v_chunks = Layout::vertical([
+        Constraint::Length(3),                    // search input bar
+        Constraint::Length(u16::from(has_error)), // regex error line (collapsed when absent)
+        Constraint::Min(1),                       // main content area
+        Constraint::Length(3),                    // hint bar
+    ])
+    .split(popup);
+    let h_chunks = Layout::horizontal([
+        Constraint::Percentage(40), // results list
+        Constraint::Percentage(60), // detail preview
+    ])
+    .split(v_chunks[2]);
+    (v_chunks, h_chunks)
+}
+
+/// The rows of the results list inside its border, for mouse hit-testing.
+pub fn result_rows(screen: Rect, has_error: bool) -> Rect {
+    let (_, h_chunks) = popup_layout(centred_rect(screen), has_error);
+    panel_block(Style::default()).inner(h_chunks[0])
 }
 
 /// Draw the search input bar at the top of the pop-up: an editable query on
@@ -134,10 +144,6 @@ pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badge
                 spans.push(Span::styled(format!("{} ", kind_prefix(r.kind)), style));
             }
             spans.extend(name_spans);
-
-            if r.score > 0 {
-                spans.push(Span::styled(format!(" ({})", r.score), Style::default().fg(t.muted)));
-            }
 
             Line::from(spans)
         })
@@ -232,6 +238,10 @@ fn no_results_message(app: &App) -> String {
 
 /// Draw the detail preview on the right side of the pop-up.
 fn draw_detail_preview(frame: &mut Frame, area: Rect, app: &App) {
+    detail::without_raw_hint(|| draw_detail_preview_inner(frame, area, app));
+}
+
+fn draw_detail_preview_inner(frame: &mut Frame, area: Rect, app: &App) {
     let t = theme();
     let border_style = Style::default().fg(t.muted);
 
@@ -304,15 +314,9 @@ fn draw_hints(frame: &mut Frame, area: Rect) {
     // The mode prefixes are typed, not pressed, but render the same way — and
     // `r:regex` spells the very prefix to type.
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(crate::widgets::key_hint_spans(&[
-        "r:regex",
-        "s:substring",
-        "c:content",
-        "(none):fuzzy",
-        "\u{2191}/\u{2193}:navigate",
-        "Enter:select",
-        "Esc:cancel",
-    ]));
+    // Only the prefixes: moving, selecting and cancelling are in the status
+    // bar underneath, and a second copy clipped on a narrower pop-up.
+    spans.extend(crate::widgets::key_hint_spans(&["r:regex", "s:substring", "c:content", "(none):fuzzy"]));
     let hints = Line::from(spans);
 
     let block = panel_block(Style::default().fg(t.muted));
@@ -368,7 +372,7 @@ mod tests {
     }
 
     fn result(name_index: usize, kind: DiffKind) -> SearchResult {
-        SearchResult { section: Section::Variables, entry_index: 0, score: 0, match_indices: Vec::new(), haystack_index: name_index, kind }
+        SearchResult { section: Section::Variables, entry_index: 0, match_indices: Vec::new(), haystack_index: name_index, kind }
     }
 
     /// Concatenate a rendered line's span contents into one string.

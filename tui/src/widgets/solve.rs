@@ -41,11 +41,13 @@ pub fn draw_solve_overlay(frame: &mut Frame, area: Rect, app: &mut App) {
             draw_running_both(frame, area, sides, started.elapsed(), app.solver.confirm_quit);
         }
         SolveState::Done(result) => {
+            app.layout.solve_tabs = (area.y.saturating_add(1), tab_bounds(area.x.saturating_add(1)));
             let scroll = draw_done(frame, area, result, &app.solver.view, &app.solver.render_cache, &app.solver.diagnosis);
             let tab = app.solver.view.tab.index();
             app.solver.view.scroll[tab] = scroll;
         }
         SolveState::DoneBoth(diff) => {
+            app.layout.solve_tabs = (area.y.saturating_add(1), tab_bounds(area.x.saturating_add(1)));
             let scroll = draw_done_both(frame, area, diff, &app.solver.view, &app.solver.render_cache, &app.solver.diagnosis);
             let tab = app.solver.view.tab.index();
             app.solver.view.scroll[tab] = scroll;
@@ -200,6 +202,21 @@ fn draw_done(
         buf.set_line(inner.x, y, line, inner.width);
     }
     scroll
+}
+
+/// Per-tab `(start_x, end_x)` columns of [`build_tab_bar`] when the results
+/// panel's inner area starts at `inner_x`, for mouse hit-testing.
+pub fn tab_bounds(inner_x: u16) -> [(u16, u16); 5] {
+    let mut bounds = [(0, 0); 5];
+    // A leading space, then `1 Summary`, ` │ `, ...
+    let mut x = inner_x.saturating_add(1);
+    for (i, tab) in SolveTab::ALL.iter().enumerate() {
+        #[expect(clippy::cast_possible_truncation)] // labels are a few characters
+        let width = (2 + tab.label().chars().count()) as u16;
+        bounds[i] = (x, x.saturating_add(width));
+        x = x.saturating_add(width + 3);
+    }
+    bounds
 }
 
 /// Build the tab bar line with the active tab highlighted.

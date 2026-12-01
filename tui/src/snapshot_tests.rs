@@ -679,7 +679,7 @@ fn solve_result(values: [f64; 3], reduced_costs: [f64; 3], rows: &[&str]) -> cra
 
 /// An app showing a solve comparison on `tab`: `x` moves in value, `y` only in
 /// reduced cost (so the Variables tab must not flag it), and row `r2` is gone.
-fn solve_comparison_app(tab: crate::state::SolveTab) -> App {
+pub(crate) fn solve_comparison_app(tab: crate::state::SolveTab) -> App {
     let mut app = inspect_app();
     let r1 = solve_result([1.0, 2.0, 3.0], [0.0, 0.0, 0.0], &["r1", "r2"]);
     let r2 = solve_result([4.0, 2.0, 3.0], [0.0, 5.0, 0.0], &["r1"]);
@@ -700,4 +700,21 @@ fn snapshot_solve_comparison_summary_100x30() {
 fn snapshot_solve_comparison_variables_ignores_a_reduced_cost_only_change_100x30() {
     let mut app = solve_comparison_app(crate::state::SolveTab::Variables);
     insta::assert_snapshot!(render(&mut app, 100, 30).backend());
+}
+
+#[test]
+fn the_search_preview_does_not_advertise_the_raw_view_key() {
+    let count = |terminal: &Terminal<TestBackend>| {
+        let text: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        text.matches("r:raw").count()
+    };
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    assert_eq!(count(&render(&mut app, 100, 30)), 2, "the main panel's title and the status bar advertise it");
+
+    press(&mut app, "/c1");
+    let terminal = render(&mut app, 100, 30);
+    // The main panel's title still shows around the pop-up; the preview's must not add a second.
+    assert_eq!(count(&terminal), 1, "in the pop-up `r` types into the query");
+    assert!(!frame_contains(&terminal, "(0)"), "the raw fuzzy score is not shown");
 }

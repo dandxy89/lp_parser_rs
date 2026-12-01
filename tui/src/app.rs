@@ -74,6 +74,11 @@ pub struct LayoutRects {
     /// Per-tab `(start_x, end_x)` column ranges in the tab bar, exclusive end.
     /// Updated each frame by the tab bar renderer for mouse hit-testing.
     pub tab_bounds: [(u16, u16); 5],
+    /// The whole screen of the last full draw, so a mouse event can be mapped
+    /// onto an overlay whose rectangle is a function of it.
+    pub screen: Rect,
+    /// Row and per-tab `(start_x, end_x)` columns of the solve results' tab bar.
+    pub solve_tabs: (u16, [(u16, u16); 5]),
 }
 
 /// How a status-bar flash is coloured, and how long it stays.
@@ -841,6 +846,8 @@ impl App {
                 detail_height: 0,
                 detail_content_lines: 0,
                 tab_bounds: [(0, 0); 5],
+                screen: Rect::default(),
+                solve_tabs: (0, [(0, 0); 5]),
             },
             yank: YankState { flash: None, message: String::new(), level: FlashLevel::Info },
             pending_yank: PendingYank::None,
@@ -2132,7 +2139,6 @@ impl App {
             self.search_popup.results.push(SearchResult {
                 section: entry.section,
                 entry_index: entry.index,
-                score: 0,
                 match_indices: Vec::new(),
                 haystack_index,
                 kind: entry.kind,
@@ -2161,7 +2167,6 @@ impl App {
             self.search_popup.results.push(SearchResult {
                 section: entry.section,
                 entry_index: entry.index,
-                score: matched.score,
                 match_indices: indices,
                 haystack_index,
                 kind: entry.kind,
@@ -2186,7 +2191,6 @@ impl App {
                 self.search_popup.results.push(SearchResult {
                     section: entry.section,
                     entry_index: entry.index,
-                    score: 0,
                     match_indices: Vec::new(),
                     haystack_index,
                     kind: entry.kind,
@@ -2231,7 +2235,6 @@ impl App {
                 self.search_popup.results.push(SearchResult {
                     section: entry.section,
                     entry_index: entry.index,
-                    score: 0,
                     match_indices: Vec::new(),
                     haystack_index,
                     kind: entry.kind,

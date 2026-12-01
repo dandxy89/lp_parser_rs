@@ -1577,6 +1577,12 @@ impl App {
         // An open overlay owns the mouse: the wheel scrolls it where it
         // scrolls, and nothing reaches the lists behind it.
         if self.has_overlay() {
+            match self.top_overlay() {
+                Some(Overlay::Search) => return self.handle_picker_mouse(true, event),
+                Some(Overlay::Palette) => return self.handle_picker_mouse(false, event),
+                Some(Overlay::Solve) if self.click_solve_tab(event) => return,
+                _ => {}
+            }
             let wheel = match event.kind {
                 MouseEventKind::ScrollDown => Some(true),
                 MouseEventKind::ScrollUp => Some(false),
@@ -1607,6 +1613,78 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// The wheel and left clicks in the search pop-up (`search`) or the command
+    /// palette: the wheel moves the highlight a notch, a click highlights the
+    /// row under it, and a click on the highlighted row runs it.
+    fn handle_picker_mouse(&mut self, search: bool, event: MouseEvent) {
+        let screen = self.layout.screen;
+        let (len, selected) = if search {
+            (self.search_popup.results.len(), self.search_popup.selected)
+        } else {
+            (self.palette.filtered.len(), self.palette.selected)
+        };
+        if len == 0 {
+            return;
+        }
+        let target = match event.kind {
+            MouseEventKind::ScrollDown => Some((selected + MOUSE_SCROLL_LINES).min(len - 1)),
+            MouseEventKind::ScrollUp => Some(selected.saturating_sub(MOUSE_SCROLL_LINES)),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let rows = if search {
+                    crate::widgets::search_popup::result_rows(screen, self.search_popup.regex_error.is_some())
+                } else {
+                    crate::widgets::palette::list_rows(screen)
+                };
+                if !rows.contains((event.column, event.row).into()) {
+                    return;
+                }
+                // The list scrolls so the highlight is the last visible row once past the first screenful.
+                let offset = selected.saturating_sub(usize::from(rows.height).saturating_sub(1));
+                let clicked = offset + usize::from(event.row - rows.y);
+                if clicked >= len {
+                    return;
+                }
+                if clicked == selected {
+                    if search {
+                        self.confirm_search_selection();
+                    } else {
+                        self.confirm_palette();
+                    }
+                    return;
+                }
+                Some(clicked)
+            }
+            _ => None,
+        };
+        if let Some(target) = target {
+            if search {
+                self.search_popup.selected = target;
+                self.search_popup.scroll = 0;
+            } else {
+                self.palette.selected = target;
+            }
+        }
+    }
+
+    /// A left click on the solve results' tab bar switches to that tab.
+    /// Returns whether the event was such a click.
+    fn click_solve_tab(&mut self, event: MouseEvent) -> bool {
+        if !matches!(event.kind, MouseEventKind::Down(MouseButton::Left))
+            || !matches!(self.solver.state, SolveState::Done(_) | SolveState::DoneBoth(_))
+        {
+            return false;
+        }
+        let (row, bounds) = self.layout.solve_tabs;
+        if event.row != row {
+            return false;
+        }
+        let Some(index) = bounds.iter().position(|&(start, end)| event.column >= start && event.column < end) else {
+            return false;
+        };
+        self.switch_solve_tab(SolveTab::ALL[index]);
+        true
     }
 
     /// The scroll offset of the topmost open overlay, taken in `handle_key`'s
@@ -2220,6 +2298,59 @@ mod tests {
         assert_eq!(app.active_name_list_state_mut().selected(), Some(before + MOUSE_SCROLL_LINES));
         app.handle_mouse(mouse(MouseEventKind::ScrollUp));
         assert_eq!(app.active_name_list_state_mut().selected(), Some(before));
+    }
+
+    /// Draw `app` once at 100x30 so the layout rectangles mouse events need are set.
+    fn draw_once(app: &mut App) {
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).expect("test terminal");
+        terminal.draw(|frame| crate::ui::draw(frame, app)).expect("draws");
+    }
+
+    fn click(column: u16, row: u16) -> MouseEvent {
+        MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE }
+    }
+
+    #[test]
+    fn the_wheel_and_clicks_drive_the_search_results() {
+        let mut app = app_with_many_variables();
+        app.open_search_popup();
+        draw_once(&mut app);
+        assert!(app.search_popup.results.len() > 6, "the fixture has many entries");
+        app.handle_mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: 20, row: 10, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.search_popup.selected, MOUSE_SCROLL_LINES, "the wheel moves the highlight a notch");
+        let rows = crate::widgets::search_popup::result_rows(app.layout.screen, false);
+        app.handle_mouse(click(rows.x + 2, rows.y + 1));
+        assert_eq!(app.search_popup.selected, 1, "a click highlights the row under it");
+        assert!(app.search_popup.visible, "a first click only highlights");
+        app.handle_mouse(click(rows.x + 2, rows.y + 1));
+        assert!(!app.search_popup.visible, "a click on the highlighted row jumps to it");
+    }
+
+    #[test]
+    fn the_wheel_and_clicks_drive_the_palette() {
+        let mut app = app_with_many_variables();
+        app.palette.visible = true;
+        app.recompute_palette();
+        draw_once(&mut app);
+        app.handle_mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: 40, row: 10, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.palette.selected, MOUSE_SCROLL_LINES);
+        let rows = crate::widgets::palette::list_rows(app.layout.screen);
+        app.handle_mouse(click(rows.x + 2, rows.y));
+        assert_eq!(app.palette.selected, 0, "a click highlights the row under it");
+        assert!(app.palette.visible);
+    }
+
+    #[test]
+    fn clicking_a_solve_tab_switches_to_it() {
+        let mut app = crate::snapshot_tests::solve_comparison_app(SolveTab::Summary);
+        draw_once(&mut app);
+        let (row, bounds) = app.layout.solve_tabs;
+        app.handle_mouse(click(bounds[2].0 + 1, row));
+        assert_eq!(app.solver.view.tab, SolveTab::Constraints);
+        app.handle_mouse(click(bounds[4].0, row));
+        assert_eq!(app.solver.view.tab, SolveTab::Duals);
+        app.handle_mouse(click(bounds[4].0, row + 3));
+        assert_eq!(app.solver.view.tab, SolveTab::Duals, "a click below the tab bar changes nothing");
     }
 
     #[test]

@@ -17,8 +17,9 @@ use crate::state::PaletteCommand;
 use crate::theme::theme;
 use crate::widgets::{draw_footer_hint, draw_junction, panel_block, selection_cursor, selection_style, separator_rule, zebra_style};
 
-/// Keys the palette itself responds to, shown on its bottom border.
-const PALETTE_HINT: &str = "type:filter  \u{2191}/\u{2193}:move  Enter:run  Esc:cancel";
+/// What the palette says on its bottom border.
+/// The status bar carries moving, running and closing.
+const PALETTE_HINT: &str = "type:filter";
 
 /// Draw the command palette overlay on top of the current frame.
 pub fn draw_palette(frame: &mut Frame, area: Rect, app: &App) {
@@ -41,12 +42,7 @@ pub fn draw_palette(frame: &mut Frame, area: Rect, app: &App) {
         return;
     }
 
-    let rows = Layout::vertical([
-        Constraint::Length(1), // query
-        Constraint::Length(1), // hairline
-        Constraint::Min(1),    // command list
-    ])
-    .split(inner);
+    let rows = palette_rows(inner);
 
     crate::widgets::draw_prompt_input(frame, rows[0], &app.palette.query);
     frame.render_widget(separator_rule(Style::default().fg(t.border)), rows[1]);
@@ -65,6 +61,21 @@ pub fn draw_palette(frame: &mut Frame, area: Rect, app: &App) {
     }
 
     draw_footer_hint(frame, popup, PALETTE_HINT);
+}
+
+/// The palette's rows inside its border: query, hairline, command list.
+fn palette_rows(inner: Rect) -> std::rc::Rc<[Rect]> {
+    Layout::vertical([
+        Constraint::Length(1), // query
+        Constraint::Length(1), // hairline
+        Constraint::Min(1),    // command list
+    ])
+    .split(inner)
+}
+
+/// The command list's rows, for mouse hit-testing.
+pub fn list_rows(screen: Rect) -> Rect {
+    palette_rows(panel_block(Style::default()).inner(centred_rect(screen)))[2]
 }
 
 /// Draw the filtered command list with the key hint right-aligned per row.

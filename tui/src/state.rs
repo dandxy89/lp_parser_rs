@@ -257,8 +257,6 @@ pub struct SearchResult {
     pub section: Section,
     /// Index into the section's `entries` vec.
     pub entry_index: usize,
-    /// Fuzzy match score (0 for regex/substring modes).
-    pub score: u16,
     /// Byte positions in the name that matched (for highlighting), ascending;
     /// a multi-byte character contributes one per matched byte.
     pub match_indices: Vec<usize>,

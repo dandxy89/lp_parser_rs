@@ -258,7 +258,7 @@ Over SSH or inside tmux (`SSH_TTY` or `TMUX` set), yanks go through the terminal
 | `q`       | Quit                                                       |
 | `Ctrl+C`  | Force quit                                                 |
 
-Mouse: the scroll wheel navigates lists and a click selects an entry. To select text, hold Shift while dragging (Option in macOS terminals), or press `M` to release the mouse.
+Mouse: the scroll wheel navigates lists and a click selects an entry. In the search pop-up and the command palette the wheel moves the highlight and a click highlights a row (a second click runs it); on the solve results a click on a tab switches to it. To select text, hold Shift while dragging (Option in macOS terminals), or press `M` to release the mouse.
 
 ## HiGHS Solver
 
