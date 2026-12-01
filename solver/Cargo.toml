@@ -27,6 +27,10 @@ required-features = ["highs"]
 name = "cli_files"
 required-features = ["highs"]
 
+[[test]]
+name = "cli_config"
+required-features = ["highs"]
+
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/lp-highs-v{ version }/lp-highs-{ version }-{ target }{ archive-suffix }"
 bin-dir = "lp-highs-{ version }-{ target }/{ bin }{ binary-ext }"
@@ -46,7 +50,7 @@ default = ["highs"]
 highs = ["dep:highs", "dep:highs-sys", "dep:lp_parser_rs", "dep:clap", "dep:signal-hook"]
 
 [dependencies]
-lp_parser_rs = { path = "../rust", version = "5", optional = true }
+lp_parser_rs = { path = "../rust", version = "5", features = ["config"], optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 clap = { version = "4.6", features = ["derive"], optional = true }

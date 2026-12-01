@@ -31,7 +31,14 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Build the language service with every custom method registered.
 #[must_use]
 pub fn service() -> (LspService<Backend>, ClientSocket) {
-    LspService::build(Backend::new)
+    service_with_env(crate::config::files::Env::from_process())
+}
+
+/// [`service`] with the configuration files located by `env`, so a test can
+/// run without the user's own `~/.config/lp/config.toml`.
+#[must_use]
+pub fn service_with_env(env: crate::config::files::Env) -> (LspService<Backend>, ClientSocket) {
+    LspService::build(move |client| Backend::with_env(client, env))
         .custom_method("lp/model", Backend::lp_model)
         .custom_method("lp/explain", Backend::lp_explain)
         .custom_method("lp/graph", Backend::lp_graph)
@@ -64,7 +71,7 @@ impl Notification for SolutionChanged {
     const METHOD: &'static str = "lp/solutionChanged";
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -196,7 +203,7 @@ impl Backend {
         let uri = params.target.text_document.uri.clone();
         let doc = self.document_or_error(&uri)?;
         let (version, token) = (self.open_version(&uri), params.target.work_done_token.clone());
-        let settings = self.config().analysis;
+        let settings = self.config_for(&uri).await.analysis;
         self.request(token, "Reading the model", move |cancel| model::handle(&doc, version, &params, &settings, cancel)).await
     }
 
@@ -205,7 +212,7 @@ impl Backend {
         let doc = self.document_or_error(&uri)?;
         let (version, token) = (self.open_version(&uri), params.target.work_done_token.clone());
         let solution = read(&self.state.solutions).get(&workspace::key(&uri)).cloned();
-        let settings = self.config().analysis;
+        let settings = self.config_for(&uri).await.analysis;
         self.request(token, "Explaining", move |cancel| explain::handle(&doc, version, &params, solution.as_deref(), &settings, cancel))
             .await
     }
@@ -348,7 +355,7 @@ impl Backend {
     ) -> std::result::Result<lp_highs::protocol::ProbeOutcome, RequestError> {
         cancel.check()?;
         let helper = self.available_helper().await?;
-        let settings = read(&self.state.solver_settings).clone();
+        let settings = self.solver_settings_for(uri).await;
         let request = {
             let (doc, params) = (Arc::clone(doc), params.clone());
             self.blocking(move || probe::build_request(&doc.text, &params, &settings)).await?
@@ -437,7 +444,7 @@ impl Backend {
     ) -> std::result::Result<(Value, Solution), RequestError> {
         cancel.check()?;
         let helper = self.available_helper().await?;
-        let settings = read(&self.state.solver_settings).clone();
+        let settings = self.solver_settings_for(uri).await;
 
         let (source, request) = {
             let (doc, params) = (Arc::clone(doc), params.clone());

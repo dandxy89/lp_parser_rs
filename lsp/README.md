@@ -120,6 +120,10 @@ Everything lives under `lp` and is optional.
 | `inlayHints.normalisedRhs` | `true` | The right-hand side with left-hand-side constants folded in. |
 | `codeLens.actions` | `false` | Solve and Explain lenses. They run the VS Code extension's lp.solve and lp.explainConstraint, so other clients should leave this off. |
 
+### Configuration files
+
+The server also reads the shared `.lp.toml` (nearest to each document, up to the first directory with `.git`) and the user file (`$XDG_CONFIG_HOME/lp/config.toml` or `~/.config/lp/config.toml`; `LP_CONFIG` names one file instead), and layers them under the client's settings. A client setting beats a file key by key; a file beats the built-in default. The `[diagnostics]` keys map onto `analysis.*` (`big_m_min_ratio` is `bigMMinRatio`; `disabled` codes become `severityOverrides` entries set to `off`; `min_severity` is not applied, since the server publishes every severity), and `[solver] time_limit` and `helper_path` onto `solver.timeLimit` and `solver.path`. A `helper_path` in a repository `.lp.toml` is ignored. Files are found per document directory and cached; a `.lp.toml` change reported through `workspace/didChangeWatchedFiles` (the server registers the watcher) re-reads them and redoes every open document's analysis, and the user file is re-read on a configuration change. A broken file is reported once and ignored until it is fixed. A client that sends its full settings with defaults filled in hides every file; the VS Code extension therefore sends only the `lp.analysis.*` and `lp.solver.*` values the user set. See the [configuration file section](../README.md#configuration-file) of the main README.
+
 ## Custom requests
 
 The server advertises `experimental.lp` in its initialize result: `protocol` (currently `1`), `requests`,

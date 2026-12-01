@@ -1,0 +1,77 @@
+# lp configuration, shared by lp_parser, lp_diff, lp-lsp and lp-highs.
+#
+# Where this file can live (later entries override earlier ones, key by key):
+#   1. built-in defaults
+#   2. user file:  $XDG_CONFIG_HOME/lp/config.toml, else ~/.config/lp/config.toml
+#   3. repo file:  .lp.toml in the model file's directory or the nearest parent,
+#                  searching up to the first directory that contains .git
+#   4. command-line flags (the language server: the client's lp.* settings)
+#
+# LP_CONFIG=/path/to/file.toml loads exactly that file instead of 2 and 3.
+# --no-config (lp_parser, lp_diff, lp-highs) loads no file at all.
+#
+# Every setting below is shown with its built-in default, commented out.
+# Uncomment and edit the ones you want to change. `lp_parser config` prints
+# the effective settings and the file each one came from.
+
+[diagnostics]
+# Report only findings at or above this severity: "info", "warning" or "error".
+#min_severity = "warning"
+# Diagnostic codes to hide.
+#disabled = ["big-m-loose"]
+# false keeps proven findings and drops heuristic ones (smells that may be intended).
+#heuristics = true
+# Magnitude thresholds for the numerical findings.
+#large_coefficient_threshold = 1e9
+#small_coefficient_threshold = 1e-9
+#large_rhs_threshold = 1e9
+#coefficient_ratio_threshold = 1e6
+#rhs_coefficient_ratio_threshold = 1e9
+# Slack before a bound or row violation counts as proven; relative tolerance
+# for two normalised coefficients being equal.
+#feasibility_tolerance = 1e-6
+#equality_tolerance = 1e-9
+# Smallest ratio of a big-M coefficient to its tightest valid value that big-m-loose reports (at least 1).
+#big_m_min_ratio = 2.0
+# The solver's integrality tolerance, in (0, 1).
+#integrality_tolerance = 1e-6
+# Rounds of bound propagation the MIP checks run (0 uses declared bounds only).
+#propagation_rounds = 3
+# Findings kept per code before a diagnostics-truncated note.
+#max_per_code = 1000
+
+[solver]
+# The lp-highs helper the language server runs. Only the user file and
+# LP_CONFIG may set this: a repository file is ignored with a warning, because
+# it would let a cloned repository choose which program runs.
+#helper_path = "/usr/local/bin/lp-highs"
+# Wall-clock limits in seconds. probe_time_limit falls back to time_limit.
+#time_limit = 60.0
+#probe_time_limit = 30.0
+# A HiGHS options file (key = value per line); relative to this file. Only the
+# user file and LP_CONFIG may set this, for the same reason as helper_path.
+#options_file = "highs.opt"
+
+# HiGHS options, as an options file would hold them. Keys merge one by one. A
+# repository file may set only plain numeric and enum options (time_limit,
+# mip_rel_gap, threads, presolve, ...); lp-highs never applies an option that
+# names a file or the solver log (*_file, write_*, read_*, output_flag).
+#[solver.options]
+#threads = 4
+#mip_rel_gap = 0.01
+
+[tui]
+# Colour palette: "auto", a built-in name or the path of a theme file.
+#theme = "auto"
+# Draw with ASCII only.
+#ascii = false
+# Replace the spinner with a static marker.
+#reduce_motion = false
+
+[diff]
+# Numeric differences no larger than abs_tol, or rel_tol * max(|a|, |b|), are ignored.
+#abs_tol = 0.0
+#rel_tol = 0.0
+# Regex rewrites applied to names in both files before matching, in order.
+# A later file's list replaces an earlier one's.
+#rename = [["\\[\\d+\\]", "[i]"]]

@@ -18,6 +18,10 @@ pub struct Cli {
     /// Suppress warnings and status messages on stderr
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     pub quiet: bool,
+
+    /// Read no configuration file (`.lp.toml`, the user file and `LP_CONFIG` are all skipped)
+    #[arg(long, global = true)]
+    pub no_config: bool,
 }
 
 #[derive(Subcommand)]
@@ -37,6 +41,10 @@ pub enum Commands {
     /// propagation findings with suggestions) and the MIP structure census.
     /// Exits 1 when any error-severity finding is reported, 2 on failure.
     Diagnostics(DiagnosticsArgs),
+
+    /// Show the effective configuration and the file each setting came from, find
+    /// the configuration files, or write a starter file.
+    Config(ConfigArgs),
 
     /// Compare two LP or MPS files.
     /// Exits 0 when the problems match, 1 when they differ, 2 on failure.
@@ -104,21 +112,21 @@ pub struct AnalyzeArgs {
     #[arg(long)]
     pub issues_only: bool,
 
-    /// Warn about coefficients whose magnitude exceeds this
-    #[arg(long, default_value = "1000000000", value_parser = positive_finite)]
-    pub large_coeff_threshold: f64,
+    /// Warn about coefficients whose magnitude exceeds this [default: 1e9]
+    #[arg(long, value_parser = positive_finite)]
+    pub large_coeff_threshold: Option<f64>,
 
-    /// Warn about non-zero coefficients whose magnitude is below this
-    #[arg(long, default_value = "0.000000001", value_parser = positive_finite)]
-    pub small_coeff_threshold: f64,
+    /// Warn about non-zero coefficients whose magnitude is below this [default: 1e-9]
+    #[arg(long, value_parser = positive_finite)]
+    pub small_coeff_threshold: Option<f64>,
 
-    /// Warn when a right-hand side's magnitude exceeds this
-    #[arg(long, default_value = "1000000000", value_parser = positive_finite)]
-    pub large_rhs_threshold: f64,
+    /// Warn when a right-hand side's magnitude exceeds this [default: 1e9]
+    #[arg(long, value_parser = positive_finite)]
+    pub large_rhs_threshold: Option<f64>,
 
-    /// Warn when the largest over the smallest non-zero coefficient magnitude exceeds this
-    #[arg(long, default_value = "1000000", value_parser = positive_finite)]
-    pub ratio_threshold: f64,
+    /// Warn when the largest over the smallest non-zero coefficient magnitude exceeds this [default: 1e6]
+    #[arg(long, value_parser = positive_finite)]
+    pub ratio_threshold: Option<f64>,
 }
 
 /// Minimum severity of a diagnostic to report.
@@ -187,41 +195,41 @@ pub struct DiagnosticsArgs {
     #[arg(long, value_enum)]
     pub category: Option<CategoryArg>,
 
-    /// Warn about coefficients whose magnitude exceeds this
-    #[arg(long, default_value = "1000000000", value_parser = positive_finite)]
-    pub large_coeff_threshold: f64,
+    /// Warn about coefficients whose magnitude exceeds this [default: 1e9]
+    #[arg(long, value_parser = positive_finite)]
+    pub large_coeff_threshold: Option<f64>,
 
-    /// Warn about non-zero coefficients whose magnitude is below this
-    #[arg(long, default_value = "0.000000001", value_parser = positive_finite)]
-    pub small_coeff_threshold: f64,
+    /// Warn about non-zero coefficients whose magnitude is below this [default: 1e-9]
+    #[arg(long, value_parser = positive_finite)]
+    pub small_coeff_threshold: Option<f64>,
 
-    /// Warn when a right-hand side's magnitude exceeds this
-    #[arg(long, default_value = "1000000000", value_parser = positive_finite)]
-    pub large_rhs_threshold: f64,
+    /// Warn when a right-hand side's magnitude exceeds this [default: 1e9]
+    #[arg(long, value_parser = positive_finite)]
+    pub large_rhs_threshold: Option<f64>,
 
-    /// Warn when the largest over the smallest non-zero coefficient magnitude exceeds this
-    #[arg(long, default_value = "1000000", value_parser = positive_finite)]
-    pub ratio_threshold: f64,
+    /// Warn when the largest over the smallest non-zero coefficient magnitude exceeds this [default: 1e6]
+    #[arg(long, value_parser = positive_finite)]
+    pub ratio_threshold: Option<f64>,
 
-    /// Slack before a bound or row violation counts as proven
-    #[arg(long, default_value = "0.000001", value_parser = positive_finite)]
-    pub feasibility_tolerance: f64,
+    /// Slack before a bound or row violation counts as proven [default: 1e-6]
+    #[arg(long, value_parser = positive_finite)]
+    pub feasibility_tolerance: Option<f64>,
 
-    /// Smallest ratio of a big-M coefficient to its tightest valid value that `big-m-loose` reports (at least 1)
-    #[arg(long, default_value = "2", value_parser = positive_finite)]
-    pub big_m_ratio: f64,
+    /// Smallest ratio of a big-M coefficient to its tightest valid value that `big-m-loose` reports (at least 1) [default: 2]
+    #[arg(long, value_parser = positive_finite)]
+    pub big_m_ratio: Option<f64>,
 
-    /// The solver's integrality tolerance, used by `big-m-integrality-leak` (in (0, 1))
-    #[arg(long, default_value = "0.000001", value_parser = positive_finite)]
-    pub integrality_tolerance: f64,
+    /// The solver's integrality tolerance, used by `big-m-integrality-leak` (in (0, 1)) [default: 1e-6]
+    #[arg(long, value_parser = positive_finite)]
+    pub integrality_tolerance: Option<f64>,
 
-    /// Rounds of bound propagation the MIP checks run (0 uses declared bounds only)
-    #[arg(long, default_value_t = 3)]
-    pub propagation_rounds: usize,
+    /// Rounds of bound propagation the MIP checks run (0 uses declared bounds only) [default: 3]
+    #[arg(long)]
+    pub propagation_rounds: Option<usize>,
 
-    /// Findings kept per code before a `diagnostics-truncated` note
-    #[arg(long, default_value_t = 1000)]
-    pub max_per_code: usize,
+    /// Findings kept per code before a `diagnostics-truncated` note [default: 1000]
+    #[arg(long)]
+    pub max_per_code: Option<usize>,
 }
 
 /// Parse a threshold that must be a finite number greater than zero.
@@ -283,19 +291,57 @@ pub struct DiffArgs {
     pub pretty: bool,
 
     /// Absolute tolerance: numeric differences no larger than this are ignored.
-    /// A change is reported only when it exceeds both tolerances
-    #[arg(long, default_value_t = 0.0)]
-    pub abs_tol: f64,
+    /// A change is reported only when it exceeds both tolerances [default: 0]
+    #[arg(long)]
+    pub abs_tol: Option<f64>,
 
-    /// Relative tolerance: differences no larger than this times max(|a|, |b|) are ignored
-    #[arg(long, default_value_t = 0.0)]
-    pub rel_tol: f64,
+    /// Relative tolerance: differences no larger than this times max(|a|, |b|) are ignored [default: 0]
+    #[arg(long)]
+    pub rel_tol: Option<f64>,
 
     /// Regex rewrite applied to names in BOTH files before matching.
     /// Takes two values: PATTERN REPLACEMENT. May be repeated; rules apply in order.
-    /// Example: `--rename '%>%\[\d+,\d+,[^]]*\]$' '%>%idx'`
+    /// Example: `--rename '%>%\[\d+,\d+,[^]]*\]$' '%>%idx'`.
+    /// Given at all, replaces the rules from a configuration file
     #[arg(long, num_args = 2, value_names = ["PATTERN", "REPLACEMENT"], action = clap::ArgAction::Append)]
     pub rename: Vec<String>,
+}
+
+#[derive(clap::Args)]
+pub struct ConfigArgs {
+    #[command(subcommand)]
+    pub action: Option<ConfigAction>,
+
+    /// A model file: the repository search starts from its directory (default: the working directory)
+    #[arg(long, global = true, value_name = "FILE")]
+    pub model: Option<PathBuf>,
+
+    /// Output format
+    #[arg(short, long, value_enum, default_value = "text", global = true)]
+    pub format: OutputFormat,
+
+    /// Pretty-print structured output (JSON only; YAML is unaffected)
+    #[arg(long, global = true)]
+    pub pretty: bool,
+}
+
+#[derive(Subcommand)]
+pub enum ConfigAction {
+    /// Show where the user and repository files are, and whether they exist
+    Path,
+    /// Write a commented starter file; never overwrites an existing one
+    Init(InitArgs),
+}
+
+#[derive(clap::Args)]
+pub struct InitArgs {
+    /// Write the user file: `$XDG_CONFIG_HOME/lp/config.toml`, else `~/.config/lp/config.toml`
+    #[arg(long, conflicts_with = "repo", required_unless_present = "repo")]
+    pub user: bool,
+
+    /// Write `.lp.toml` at the repository root (the nearest parent with `.git`)
+    #[arg(long)]
+    pub repo: bool,
 }
 
 #[derive(ValueEnum, Clone, Debug, Default)]

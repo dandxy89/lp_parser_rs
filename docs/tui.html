@@ -284,7 +284,8 @@ time_limit = 300</code></pre>
     <div class="note"><b>Applied options are logged.</b> The first line of the Log tab lists what was applied
       (<code>[lp_diff] options: solver = ipm, run_crossover = off</code>), so a stray file in the directory is visible.
       An option HiGHS rejects is listed there as ignored rather than failing the solve. <code>log_file</code> and
-      <code>output_flag</code> are ignored from the file, because the Log tab depends on them.</div>
+      <code>output_flag</code> are ignored from the file, because the Log tab depends on them, and so is any option
+      that names a file to read or write (<code>*_file</code>, <code>write_*</code>, <code>read_*</code>).</div>
   </div>
 </section>
 

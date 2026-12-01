@@ -34,6 +34,10 @@ const TEXT_LIST_LIMIT: usize = 50;
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
+
+    /// Read no configuration file (`.lp.toml`, the user file and `LP_CONFIG` are all skipped)
+    #[arg(long, global = true)]
+    pub no_config: bool,
 }
 
 #[derive(Subcommand)]
@@ -79,10 +83,11 @@ pub struct QueryArgs {
 pub struct CommonArgs {
     #[command(flatten)]
     pub query: QueryArgs,
-    /// Wall-clock limit in seconds
+    /// Wall-clock limit in seconds (default: `[solver] time_limit` from a configuration file, else none)
     #[arg(long)]
     pub time_limit: Option<f64>,
-    /// `HiGHS` options file (`key = value` per line, as `highs.opt`); flags win over the file
+    /// `HiGHS` options file (`key = value` per line, as `highs.opt`); flags win over the file.
+    /// Replaces `[solver] options_file` from a configuration file
     #[arg(long, value_name = "FILE")]
     pub options: Option<PathBuf>,
 }
@@ -127,6 +132,7 @@ pub struct ProbeArgs {
 }
 
 /// A fatal error with the exit code to report it under.
+#[derive(Debug)]
 struct Failure {
     code: u8,
     message: String,
@@ -147,12 +153,19 @@ type Outcome = Result<ExitCode, Failure>;
 /// Run a parsed command.
 pub fn run(cli: Cli) -> ExitCode {
     let cancel = Arc::new(AtomicBool::new(false));
+    let no_config = cli.no_config;
     let result = match cli.command {
         // `info` is intercepted before parsing; it is listed only for `--help`.
         Command::Info => Err(Failure::internal("`info` is handled before argument parsing")),
-        Command::Solve(args) => install_sigint(&cancel).and_then(|()| solve(&args, &cancel)),
-        Command::Probe(args) => install_sigint(&cancel).and_then(|()| probe(&args, &cancel)),
-        Command::Diagnose(args) => install_sigint(&cancel).and_then(|()| diagnose(&args, &cancel)),
+        Command::Solve(args) => {
+            install_sigint(&cancel).and_then(|()| solve(&args, &Configured::load(no_config, &args.common.query.file)?, &cancel))
+        }
+        Command::Probe(args) => {
+            install_sigint(&cancel).and_then(|()| probe(&args, &Configured::load(no_config, &args.common.query.file)?, &cancel))
+        }
+        Command::Diagnose(args) => {
+            install_sigint(&cancel).and_then(|()| diagnose(&args, &Configured::load(no_config, &args.query.file)?, &cancel))
+        }
         Command::Iis(args) => iis(&args),
         Command::Ranging(args) => ranging(&args),
         Command::Ray(args) => ray(&args),
@@ -221,15 +234,67 @@ fn print_text(text: &str) -> Result<(), Failure> {
     write!(std::io::stdout().lock(), "{text}").map_err(|error| Failure::internal(format!("cannot write the result: {error}")))
 }
 
-/// Typed options from the flags, with `--options` filling what the flags leave unset.
-/// Returns the typed options and the file's remaining keys, which only a solve can apply.
-fn load_options(common: &CommonArgs) -> Result<(SolveOptions, Vec<(String, String)>), Failure> {
+/// The `[solver]` settings from configuration files, with where each option came from.
+struct Configured {
+    settings: lp_parser_rs::config::SolverSettings,
+    /// `(key, value, origin)` for each `[solver.options]` entry.
+    options: Vec<(String, String, String)>,
+}
+
+impl Configured {
+    /// Load the files that apply to a model at `model`, printing warnings to stderr.
+    fn load(no_config: bool, model: &Path) -> Result<Self, Failure> {
+        let start = lp_parser_rs::config::model_dir(model);
+        let loaded = lp_parser_rs::config::load(&lp_parser_rs::config::LoadOptions::from_process(Some(&start), no_config))
+            .map_err(|error| Failure::usage(error.to_string()))?;
+        for warning in &loaded.warnings {
+            eprintln!("lp-highs: warning: {warning}");
+        }
+        let settings = loaded.config.solver();
+        let options = settings
+            .options
+            .iter()
+            .map(|(key, value)| {
+                (key.clone(), value.clone(), loaded.sources.get(&format!("{}{key}", lp_parser_rs::config::OPTIONS_PREFIX)).to_string())
+            })
+            .collect();
+        Ok(Self { settings, options })
+    }
+}
+
+/// Typed options from the flags, with `--options` (or the configured file, then
+/// `[solver.options]`) filling what the flags leave unset, in that order of precedence.
+/// Returns the typed options and the remaining keys, which only a solve can apply.
+fn load_options(common: &CommonArgs, configured: &Configured, probe: bool) -> Result<(SolveOptions, Vec<(String, String)>), Failure> {
     let mut options = SolveOptions { time_limit: common.time_limit, ..SolveOptions::default() };
     let mut extra = Vec::new();
-    let Some(path) = &common.options else { return Ok((options, extra)) };
-    let text = read_text(path)?;
-    for (key, value) in lp_highs::solve::parse_options(&text) {
-        let bad = |what: &str| Failure::usage(format!("{}: '{key} = {value}' is not {what}", path.display()));
+
+    // `(key, value, origin)`; a later entry replaces an earlier one with the same key.
+    let mut pairs: Vec<(String, String, String)> = configured.options.clone();
+    // The probe-specific limit beats any configured general one, whichever configured source names it;
+    // only the flag and an explicit `--options` file are more specific still.
+    let probe_limit_configured = probe && configured.settings.probe_time_limit.is_some();
+    if probe_limit_configured {
+        pairs.retain(|(key, _, _)| key != "time_limit");
+    }
+    let file = common.options.as_ref().or(configured.settings.options_file.as_ref());
+    let text = file.map(|path| read_text(path)).transpose()?.unwrap_or_default();
+    let origin = file.map_or_else(String::new, |path| path.display().to_string());
+    for (key, value) in lp_highs::solve::parse_all_options(&text) {
+        if probe_limit_configured && common.options.is_none() && key == "time_limit" {
+            continue;
+        }
+        pairs.retain(|(existing, _, _)| existing != key);
+        pairs.push((key.to_owned(), value.to_owned(), origin.clone()));
+    }
+    for (key, value, origin) in &pairs {
+        let (key, value) = (key.as_str(), value.as_str());
+        // Whatever file or flag named it, a solve never reads or writes a file on an option's say-so.
+        if lp_highs::solve::is_reserved_option(key) {
+            eprintln!("lp-highs: warning: {origin}: ignoring `{key}`, which names a file or the solver log");
+            continue;
+        }
+        let bad = |what: &str| Failure::usage(format!("{origin}: '{key} = {value}' is not {what}"));
         match key {
             "time_limit" if options.time_limit.is_none() => options.time_limit = Some(value.parse().map_err(|_| bad("a number"))?),
             "mip_rel_gap" => options.mip_rel_gap = Some(value.parse().map_err(|_| bad("a number"))?),
@@ -246,6 +311,11 @@ fn load_options(common: &CommonArgs) -> Result<(SolveOptions, Vec<(String, Strin
             "time_limit" => {}
             _ => extra.push((key.to_owned(), value.to_owned())),
         }
+    }
+    if options.time_limit.is_none() {
+        let configured_limit =
+            if probe { configured.settings.probe_time_limit.or(configured.settings.time_limit) } else { configured.settings.time_limit };
+        options.time_limit = configured_limit;
     }
     Ok((options, extra))
 }
@@ -291,8 +361,8 @@ fn finish(cancel: &AtomicBool) -> ExitCode {
     if interrupted(cancel) { ExitCode::from(exit::INTERRUPTED) } else { ExitCode::SUCCESS }
 }
 
-fn solve(args: &SolveArgs, cancel: &AtomicBool) -> Outcome {
-    let (mut options, extra) = load_options(&args.common)?;
+fn solve(args: &SolveArgs, configured: &Configured, cancel: &AtomicBool) -> Outcome {
+    let (mut options, extra) = load_options(&args.common, configured, false)?;
     options.mip_rel_gap = args.mip_rel_gap.or(options.mip_rel_gap);
     options.presolve = args.presolve.or(options.presolve);
     options.threads = args.threads.or(options.threads);
@@ -306,8 +376,8 @@ fn solve(args: &SolveArgs, cancel: &AtomicBool) -> Outcome {
     Ok(finish(cancel))
 }
 
-fn probe(args: &ProbeArgs, cancel: &AtomicBool) -> Outcome {
-    let (mut options, extra) = load_options(&args.common)?;
+fn probe(args: &ProbeArgs, configured: &Configured, cancel: &AtomicBool) -> Outcome {
+    let (mut options, extra) = load_options(&args.common, configured, true)?;
     // A probe honours only the typed options below; say what it drops rather than fail or ignore it silently.
     if !extra.is_empty() {
         let keys: Vec<&str> = extra.iter().map(|(key, _)| key.as_str()).collect();
@@ -332,8 +402,8 @@ fn probe(args: &ProbeArgs, cancel: &AtomicBool) -> Outcome {
     Ok(finish(cancel))
 }
 
-fn diagnose(args: &CommonArgs, cancel: &AtomicBool) -> Outcome {
-    let (options, extra) = load_options(args)?;
+fn diagnose(args: &CommonArgs, configured: &Configured, cancel: &AtomicBool) -> Outcome {
+    let (options, extra) = load_options(args, configured, false)?;
     let response = run_model(args, options, &extra, Mode::Solve, true, false, cancel)?;
     let outcome = response.result.ok_or_else(|| Failure::internal("the response carried no solve result"))?;
     match args.query.format {
@@ -698,12 +768,53 @@ mod tests {
 
     const UNIT_COMMITMENT: &str = "../rust/tests/fixtures/cli/unit_commitment.lp";
 
+    fn common(time_limit: Option<f64>) -> CommonArgs {
+        CommonArgs {
+            query: QueryArgs { file: PathBuf::from("m.lp"), format: OutputFormat::Text, pretty: false },
+            time_limit,
+            options: None,
+        }
+    }
+
+    fn configured() -> Configured {
+        let settings = lp_parser_rs::config::SolverSettings {
+            time_limit: Some(60.0),
+            probe_time_limit: Some(10.0),
+            ..lp_parser_rs::config::SolverSettings::default()
+        };
+        Configured { settings, options: Vec::new() }
+    }
+
+    #[test]
+    fn a_probe_uses_its_own_limit_and_a_solve_the_general_one() {
+        assert_eq!(load_options(&common(None), &configured(), true).unwrap().0.time_limit, Some(10.0));
+        assert_eq!(load_options(&common(None), &configured(), false).unwrap().0.time_limit, Some(60.0));
+        assert_eq!(load_options(&common(Some(2.0)), &configured(), true).unwrap().0.time_limit, Some(2.0), "the flag wins");
+        let mut only_general = configured();
+        only_general.settings.probe_time_limit = None;
+        assert_eq!(load_options(&common(None), &only_general, true).unwrap().0.time_limit, Some(60.0), "a probe falls back to time_limit");
+    }
+
     #[test]
     fn a_probe_cancelled_by_ctrl_c_exits_130_not_1() {
         let Command::Probe(args) = Cli::try_parse_from(["lp-highs", "probe", UNIT_COMMITMENT]).expect("arguments parse").command else {
             panic!("expected the probe command");
         };
-        let failure = probe(&args, &AtomicBool::new(true)).expect_err("a cancelled probe fails");
+        let failure = probe(&args, &configured(), &AtomicBool::new(true)).expect_err("a cancelled probe fails");
         assert_eq!(failure.code, exit::INTERRUPTED, "{}", failure.message);
+    }
+
+    #[test]
+    fn a_probe_limit_beats_a_time_limit_in_the_options_table() {
+        let mut with_table = configured();
+        with_table.options = vec![("time_limit".to_owned(), "99".to_owned(), "config".to_owned())];
+        assert_eq!(load_options(&common(None), &with_table, true).unwrap().0.time_limit, Some(10.0), "probe_time_limit wins");
+        assert_eq!(load_options(&common(None), &with_table, false).unwrap().0.time_limit, Some(99.0), "a solve keeps the table's limit");
+        with_table.settings.probe_time_limit = None;
+        assert_eq!(
+            load_options(&common(None), &with_table, true).unwrap().0.time_limit,
+            Some(99.0),
+            "without a probe limit the table applies"
+        );
     }
 }

@@ -53,6 +53,10 @@ With one file the viewer opens a single-model explorer (inspect mode); with two 
 | `--rename <PATTERN> <REPLACEMENT>` | Regex rewrite applied to names in both files before they are matched. Repeatable; rules apply in order. `--rename '\[\d+\]' '[i]'` matches `x[1]` and `x[2]` as the same name. |
 | `--theme <NAME\|PATH>` | Colour palette. `auto` (the default) reads `COLORFGBG`, then asks the terminal for its background colour, falls back to dark, and applies the theme file if one exists. With `auto`, a non-empty `NO_COLOR` gives a monochrome palette. Built-ins: `dark`, `light`, `mono`, `flat-dark`, `flat-light`, `high-contrast`, `colour-blind`. A path loads that theme file. See [Themes](#themes). |
 
+| `--no-config` | Read no configuration file. |
+
+`lp_diff` also reads `.lp.toml` and the user file (see the [configuration file section](../README.md#configuration-file) of the main README): `[diff]` sets `abs_tol`, `rel_tol` and `rename`, `[tui]` sets `theme`, `ascii` and `reduce_motion`, and `[diagnostics]` the thresholds, `disabled` codes and `heuristics` behind the `--summary` diagnostics counts. Flags beat files; `--rename` given at all replaces the file's rules. `--ascii` and `--reduce-motion` can only turn a setting on, so use `--no-config` to switch a file's choice off. The file is looked up from the first model file's directory.
+
 The tolerance and rename options only affect diff mode. Invalid values are rejected before any file is parsed.
 
 Exit codes: `0` on success, `1` for a runtime error (missing file, bad option value, parse failure, terminal error), `2` for a command-line usage error.
@@ -260,7 +264,7 @@ Mouse: the scroll wheel navigates lists and a click selects an entry. To select 
 
 Press `S` to solve a model with [HiGHS](https://highs.dev). In diff mode you pick file 1, file 2 or both; in inspect mode the one model is solved straight away. The solve runs on a background thread. Results are split into tabs (Summary, Variables, Constraints, Log, Duals), switchable with `1`–`5` or `Tab`/`Shift+Tab`. The Summary tab shows the status, objective value and solve time. Press `e` to run an infeasibility diagnosis when a problem does not solve.
 
-If a `highs.opt` file exists in the current directory, its options are applied to every solve. It uses the same `key = value` format as the `highs` command's `--options_file`, with `#` comments. `log_file` and `output_flag` are ignored because the viewer sets them itself, and an option HiGHS rejects is noted in the Log tab rather than failing the solve.
+If a `highs.opt` file exists in the current directory, its options are applied to every solve. It uses the same `key = value` format as the `highs` command's `--options_file`, with `#` comments. `log_file` and `output_flag` are ignored because the viewer sets them itself, and so is any option that names a file to read or write (`*_file`, `write_*`, `read_*`), so a stray file cannot make a solve touch the disk, and an option HiGHS rejects is noted in the Log tab rather than failing the solve.
 
 Option 3 ("Both") solves both files and shows a side-by-side comparison. A row is marked as changed when its absolute difference exceeds the delta threshold. Press `t` to cycle forward through preset thresholds (`0.0`, `0.0001`, `0.001`, `0.01`, `0.1`, `1.0`) and `T` to cycle backward. The default threshold is `0.0001`. Press `d` to toggle between showing all rows and changed-only rows, and `w` to export the diff to CSV.
 

@@ -57,7 +57,8 @@
 //! - `csv`: `LpProblem::to_csv`, which writes one CSV file per section.
 //! - `mmap`: `parser::MappedFile` for memory-mapped input.
 //! - `lp-solvers`: an adapter to the `lp-solvers` crate (`compat::lp_solvers`).
-//! - `cli`: builds the `lp_parser` binary.
+//! - `config`: the `config` module, a layered `.lp.toml` / user configuration loader.
+//! - `cli`: builds the `lp_parser` binary (enables `config`).
 
 pub mod analysis;
 /// Assembly of flat LP section bodies into raw objectives/constraints.
@@ -66,6 +67,8 @@ pub mod assemble;
 pub mod builder;
 /// Compatibility adapters for external solver crates.
 pub mod compat;
+#[cfg(feature = "config")]
+pub mod config;
 #[cfg(feature = "csv")]
 pub mod csv;
 /// Structural and numeric diff engine for two [`LpProblem`]s (behind the `diff` feature).

@@ -3,7 +3,10 @@
 use std::collections::BTreeMap;
 
 use lp_parser_rs::analysis::{AnalysisConfig, Certainty, DiagnosticCategory, DiagnosticCode, DiagnosticsConfig};
+/// The shared configuration files (`.lp.toml`, the user file), see [`lp_parser_rs::config`].
+pub use lp_parser_rs::config as files;
 use serde::Deserialize;
+use serde_json::{Map, Value};
 
 /// All `lp.*` settings. Missing fields take their defaults.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -240,7 +243,103 @@ impl Default for InlayHintSettings {
     }
 }
 
+/// File keys that map onto `lp.analysis` numbers, as `(file key, setting)`.
+const ANALYSIS_NUMBERS: [(&str, &str); 9] = [
+    ("diagnostics.large_coefficient_threshold", "largeCoefficientThreshold"),
+    ("diagnostics.small_coefficient_threshold", "smallCoefficientThreshold"),
+    ("diagnostics.large_rhs_threshold", "largeRhsThreshold"),
+    ("diagnostics.coefficient_ratio_threshold", "coefficientRatioThreshold"),
+    ("diagnostics.rhs_coefficient_ratio_threshold", "rhsCoefficientRatioThreshold"),
+    ("diagnostics.feasibility_tolerance", "feasibilityTolerance"),
+    ("diagnostics.equality_tolerance", "equalityTolerance"),
+    ("diagnostics.big_m_min_ratio", "bigMMinRatio"),
+    ("diagnostics.integrality_tolerance", "integralityTolerance"),
+];
+
+/// The `lp` section the configuration files amount to: only the keys they set,
+/// under the client's names (camelCase).
+///
+/// `[diagnostics] min_severity` has no counterpart: the server publishes every
+/// severity and leaves filtering to the editor. `[tui]`, `[diff]` and the rest
+/// of `[solver]` are not the server's business.
+#[must_use]
+pub fn file_settings(files: &files::Config) -> Value {
+    let mut analysis = Map::new();
+    for (key, name) in ANALYSIS_NUMBERS {
+        if let Some(number) = files.float(key) {
+            analysis.insert(name.to_owned(), Value::from(number));
+        }
+    }
+    for (key, name) in [("diagnostics.propagation_rounds", "propagationRounds"), ("diagnostics.max_per_code", "maxPerCode")] {
+        if let Some(count) = files.integer(key) {
+            analysis.insert(name.to_owned(), Value::from(count));
+        }
+    }
+    if let Some(heuristics) = files.boolean("diagnostics.heuristics") {
+        analysis.insert("heuristics".to_owned(), Value::Bool(heuristics));
+    }
+    let disabled = files.diagnostics().disabled;
+    if !disabled.is_empty() {
+        let overrides: Map<String, Value> = disabled.iter().map(|code| (code.as_str().to_owned(), Value::from("off"))).collect();
+        analysis.insert("severityOverrides".to_owned(), Value::Object(overrides));
+    }
+
+    let mut solver = Map::new();
+    if let Some(path) = files.string("solver.helper_path") {
+        solver.insert("path".to_owned(), Value::from(path));
+    }
+    if let Some(limit) = files.float("solver.time_limit") {
+        solver.insert("timeLimit".to_owned(), Value::from(limit));
+    }
+
+    let mut section = Map::new();
+    if !analysis.is_empty() {
+        section.insert("analysis".to_owned(), Value::Object(analysis));
+    }
+    if !solver.is_empty() {
+        section.insert("solver".to_owned(), Value::Object(solver));
+    }
+    Value::Object(section)
+}
+
+/// `overlay` over `base`: objects merge key by key, anything else in `overlay`
+/// replaces. A `null` in `overlay` means "not set" and leaves `base` alone.
+#[must_use]
+pub fn layer(base: Value, overlay: &Value) -> Value {
+    match (base, overlay) {
+        (base, Value::Null) => base,
+        (Value::Object(mut base), Value::Object(overlay)) => {
+            for (key, value) in overlay {
+                let merged = match base.remove(key) {
+                    Some(existing) => layer(existing, value),
+                    None => value.clone(),
+                };
+                if !merged.is_null() {
+                    base.insert(key.clone(), merged);
+                }
+            }
+            Value::Object(base)
+        }
+        (_, overlay) => overlay.clone(),
+    }
+}
+
+/// The `lp` section with `files` under the client's `client` settings.
+#[must_use]
+pub fn layered_settings(files: &files::Config, client: &Value) -> Value {
+    layer(file_settings(files), client)
+}
+
 impl Config {
+    /// The settings for a document: configuration `files` first, then the
+    /// client's `lp.*` settings on top, key by key.
+    ///
+    /// # Errors
+    /// When the combined settings are invalid.
+    pub fn from_layers(files: &files::Config, client: &Value) -> Result<Self, String> {
+        Self::from_value(layered_settings(files, client))
+    }
+
     /// Parse the `lp` section; invalid input yields an error message.
     ///
     /// # Errors
@@ -422,6 +521,58 @@ mod tests {
         for category in ["structural", "numerical", "mathematical", "performance"] {
             assert_eq!(properties["lp.analysis.categories"]["default"][category], true, "{category}");
         }
+    }
+
+    fn file_config(text: &str) -> files::Config {
+        let mut loaded = files::Loaded::default();
+        let path = std::path::Path::new("/home/.config/lp/config.toml");
+        loaded.apply(path, text, &files::Source::User(path.to_path_buf()), true).expect("valid file");
+        loaded.config
+    }
+
+    #[test]
+    fn files_alone_configure_the_analysis() {
+        let files = file_config(
+            "[diagnostics]\nbig_m_min_ratio = 4.0\nmax_per_code = 7\nheuristics = false\ndisabled = [\"duplicate-row\"]\n[solver]\ntime_limit = 12\n",
+        );
+        let config = Config::from_layers(&files, &Value::Null).unwrap();
+        assert!((config.analysis.big_m_min_ratio - 4.0).abs() < f64::EPSILON);
+        assert_eq!(config.analysis.max_per_code, 7);
+        assert!(!config.analysis.heuristics);
+        assert!(!config.analysis.publishes(DiagnosticCode::DuplicateRow), "`disabled` becomes an `off` override");
+        assert!(config.analysis.publishes(DiagnosticCode::InvalidBounds));
+        let (solver, _) = crate::requests::SolverSettings::from_value(&layered_settings(&files, &Value::Null)).unwrap();
+        assert!((solver.time_limit - 12.0).abs() < f64::EPSILON);
+        assert_eq!(Config::from_layers(&file_config(""), &Value::Null).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn client_settings_override_files_key_by_key() {
+        let files = file_config(
+            "[diagnostics]\nbig_m_min_ratio = 4.0\nmax_per_code = 7\ndisabled = [\"duplicate-row\", \"big-m-loose\"]\n[solver]\ntime_limit = 12\nhelper_path = \"/opt/lp-highs\"\n",
+        );
+        let client = serde_json::json!({
+            "analysis": { "bigMMinRatio": 6.0, "severityOverrides": { "big-m-loose": "warning" }, "propagationRounds": null },
+            "solver": { "timeLimit": 3.0 },
+            "format": { "indent": 4 }
+        });
+        let config = Config::from_layers(&files, &client).unwrap();
+        assert!((config.analysis.big_m_min_ratio - 6.0).abs() < f64::EPSILON, "the client wins");
+        assert_eq!(config.analysis.max_per_code, 7, "keys the client leaves alone keep the file value");
+        assert_eq!(config.analysis.propagation_rounds, 3, "a null is not a value");
+        assert!(!config.analysis.publishes(DiagnosticCode::DuplicateRow), "an override the client does not mention stays");
+        assert!(config.analysis.publishes(DiagnosticCode::BigMLoose), "the client's override of one code beats the file's `off`");
+        assert_eq!(config.format.indent, 4);
+        let (solver, _) = crate::requests::SolverSettings::from_value(&layered_settings(&files, &client)).unwrap();
+        assert!((solver.time_limit - 3.0).abs() < f64::EPSILON);
+        assert_eq!(solver.path.as_deref(), Some("/opt/lp-highs"), "the helper path comes from the file when the client has none");
+    }
+
+    #[test]
+    fn an_invalid_client_value_is_still_rejected_over_a_valid_file() {
+        let files = file_config("[diagnostics]\nbig_m_min_ratio = 4.0\n");
+        let error = Config::from_layers(&files, &serde_json::json!({ "analysis": { "bigMMinRatio": 0.5 } })).unwrap_err();
+        assert!(error.contains("bigMMinRatio") || error.contains("big_m_min_ratio"), "{error}");
     }
 
     #[test]

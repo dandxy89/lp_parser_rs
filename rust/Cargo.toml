@@ -40,6 +40,7 @@ serde = { version = "1.0", features = ["derive"], optional = true }
 serde_json = { version = "1.0", optional = true }
 serde_norway = { version = "0.9", optional = true }
 thiserror = "2.0"
+toml = { version = "1.1", default-features = false, features = ["std", "parse", "serde"], optional = true }
 
 [[bench]]
 name = "mps"
@@ -65,7 +66,9 @@ harness = false
 required-features = ["diff"]
 
 [features]
-cli = ["dep:clap", "dep:regex", "dep:serde_json", "dep:serde_norway"]
+cli = ["dep:clap", "dep:regex", "dep:serde_json", "dep:serde_norway", "config"]
+# Layered `.lp.toml` / user configuration file loader (`lp_parser_rs::config`).
+config = ["serde", "dep:toml"]
 csv = ["dep:csv"]
 default = []
 mmap = ["dep:memmap2"]
@@ -83,3 +86,8 @@ workspace = true
 [[test]]
 name = "cli_diagnostics"
 required-features = ["cli", "serde"]
+
+[[test]]
+name = "cli_config"
+required-features = ["cli", "serde"]
+
