@@ -232,20 +232,50 @@ fn draw_section_entry_list(frame: &mut Frame, area: Rect, app: &mut App, section
     let (total_count, changed_count, unchanged_count) = (counts.total(), counts.changed(), counts.unchanged);
     let idx = section.list_index().expect("list section has a list_index");
     let sort_label = app.sort_mode.label();
-    let (filtered, cached_lines, state) = app.section_states[idx].indices_lines_and_state_mut();
+    let meta = ListMeta { section_label, total_count, changed_count, unchanged_count, border_style, sort_label, focused };
+    let view = &mut app.section_states[idx];
+    match section {
+        Section::Variables => draw_entries_of(frame, area, view, &app.report.variables.entries, &meta),
+        Section::Constraints => draw_entries_of(frame, area, view, &app.report.constraints.entries, &meta),
+        Section::Objectives => draw_entries_of(frame, area, view, &app.report.objectives.entries, &meta),
+        Section::Summary | Section::Numerics => {}
+    }
+}
+
+/// What a name list shows besides its rows.
+struct ListMeta<'a> {
+    section_label: &'a str,
+    total_count: usize,
+    changed_count: usize,
+    unchanged_count: usize,
+    border_style: Style,
+    sort_label: Option<&'a str>,
+    focused: bool,
+}
+
+/// Draw `entries`' name list, building a row only when it is in view.
+fn draw_entries_of<T: crate::diff_model::DiffEntry>(
+    frame: &mut Frame,
+    area: Rect,
+    view: &mut crate::state::SectionViewState,
+    entries: &[T],
+    meta: &ListMeta<'_>,
+) {
+    let (filtered, badges, relative, state) = view.rows_and_state_mut();
+    let row = |position: usize| crate::state::entry_line(&entries[filtered[position]], badges, relative);
     draw_entry_name_list(
         frame,
         area,
         &NameListParams {
             filtered_indices: filtered,
-            cached_lines,
-            section_label,
-            total_count,
-            changed_count,
-            unchanged_count,
-            border_style,
-            sort_label,
-            focused,
+            row: &row,
+            section_label: meta.section_label,
+            total_count: meta.total_count,
+            changed_count: meta.changed_count,
+            unchanged_count: meta.unchanged_count,
+            border_style: meta.border_style,
+            sort_label: meta.sort_label,
+            focused: meta.focused,
         },
         state,
     );
@@ -266,8 +296,8 @@ fn empty_list_message(params: &NameListParams<'_>) -> String {
 /// Parameters for rendering a section's name list in the sidebar.
 pub struct NameListParams<'a> {
     pub filtered_indices: &'a [usize],
-    /// Pre-built lines (one per filtered entry), cached in `SectionViewState`.
-    pub cached_lines: &'a [Line<'static>],
+    /// Builds the row at a position in `filtered_indices`; called for the rows in view only.
+    pub row: &'a dyn Fn(usize) -> Line<'static>,
     pub section_label: &'a str,
     pub total_count: usize,
     /// Entries that differ in any way (all of them, whatever the filter hides).
@@ -288,14 +318,7 @@ pub struct NameListParams<'a> {
 /// allocated, keeping the per-frame cost at `O(visible_height)` instead of
 /// `O(total_items)`.  This is critical when the list contains 1M+ entries.
 fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'_>, state: &mut ratatui::widgets::ListState) {
-    debug_assert_eq!(
-        params.filtered_indices.len(),
-        params.cached_lines.len(),
-        "filtered_indices and cached_lines must be the same length for section '{}'",
-        params.section_label,
-    );
-
-    let total_items = params.cached_lines.len();
+    let total_items = params.filtered_indices.len();
     // Inner height excludes the top and bottom border rows.
     let inner_height = area.height.saturating_sub(2) as usize;
 
@@ -359,9 +382,8 @@ fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'
     // for the pane lose their middle, not their end, so rows that share a
     // long prefix stay distinguishable.
     let window_end = (offset + inner_height).min(total_items);
-    let visible_lines = &params.cached_lines[offset..window_end];
     let items: Vec<ListItem> =
-        visible_lines.iter().enumerate().map(|(i, line)| ListItem::new(fit_row(line, usable)).style(zebra_style(offset + i))).collect();
+        (offset..window_end).map(|position| ListItem::new(fit_row((params.row)(position), usable)).style(zebra_style(position))).collect();
 
     // Temporary state mapped to the slice coordinate space.
     let mut slice_state = ratatui::widgets::ListState::default().with_offset(0).with_selected(state.selected().map(|s| s - offset));
@@ -384,15 +406,15 @@ fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'
     }
 }
 
-/// Fit a cached sidebar row into `width` columns. The entry name is always the
+/// Fit a sidebar row into `width` columns. The entry name is always the
 /// row's last span (after the badge and any delta column); when the row is too
 /// wide, only the name is shortened, from the middle.
-fn fit_row(line: &Line<'static>, width: usize) -> Line<'static> {
+fn fit_row(line: Line<'static>, width: usize) -> Line<'static> {
     if line.width() <= width {
-        return line.clone();
+        return line;
     }
     let Some((name, prefix)) = line.spans.split_last() else {
-        return line.clone();
+        return line;
     };
     let prefix_width: usize = prefix.iter().map(Span::width).sum();
     let name_width = width.saturating_sub(prefix_width).max(1);

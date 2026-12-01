@@ -516,15 +516,51 @@ impl JumpList {
 pub struct SectionViewState {
     pub list_state: ListState,
     filtered_indices: Vec<usize>,
-    /// Pre-built `Line<'static>` per filtered entry, used by the sidebar to
-    /// avoid rebuilding `Vec<ListItem>` every frame.  Built in `recompute()`.
-    cached_lines: Vec<Line<'static>>,
+    /// Whether rows carry the `[+]/[-]/[~]` badge, as of the last `recompute()`.
+    badges: bool,
+    /// The delta sort the rows show a column for (`Some(relative)`), as of the last `recompute()`.
+    relative: Option<bool>,
     dirty: bool,
+}
+
+/// Width of the delta column shown under the delta sorts ("1.00e-12" is 8).
+const DELTA_WIDTH: usize = 8;
+
+/// The sidebar row for `entry`.
+///
+/// Built for the rows in view only, each frame: a cached line per entry cost
+/// about 85 MB at a million variables, and formatting thirty rows is free.
+///
+/// `badges` gates the `[+]/[-]/[~]` diff prefix and its colour: diff mode
+/// passes `true`; inspect mode passes `false` so entries render as plain,
+/// neutrally-coloured names with no diff decoration. Under a delta sort
+/// (`relative` is `Some`) the magnitude driving the order is surfaced as a
+/// fixed-width column so the ranking is readable at a glance.
+pub fn entry_line<T: DiffEntry>(entry: &T, badges: bool, relative: Option<bool>) -> Line<'static> {
+    if badges {
+        let kind = entry.kind();
+        let style = kind_style(kind);
+        let mut spans = vec![Span::styled(kind_prefix(kind), style), Span::raw(" ")];
+        if let Some(relative) = relative {
+            let delta = match entry.sort_delta(relative) {
+                Some(delta) => format!("{delta:>DELTA_WIDTH$.2e} "),
+                None => format!("{:>DELTA_WIDTH$} ", ""),
+            };
+            spans.push(Span::styled(delta, delta_column()));
+        }
+        spans.push(Span::styled(entry.name().to_owned(), style));
+        Line::from(spans)
+    } else {
+        // Inspect mode: plain name, no diff badge, default text colour.
+        // No indent either: with no badge column to line up with, it
+        // was only dead space after the selection gutter.
+        Line::from(vec![Span::styled(entry.name().to_owned(), text())])
+    }
 }
 
 impl SectionViewState {
     pub fn new() -> Self {
-        Self { list_state: ListState::default(), filtered_indices: Vec::new(), cached_lines: Vec::new(), dirty: true }
+        Self { list_state: ListState::default(), filtered_indices: Vec::new(), badges: false, relative: None, dirty: true }
     }
 
     /// Mark the cache as stale so it will be recomputed on next access.
@@ -537,12 +573,9 @@ impl SectionViewState {
         self.dirty
     }
 
-    /// Recompute the filtered indices and cached sidebar lines from the given
-    /// entries, filter, and sort mode.
-    ///
-    /// `show_badges` gates the `[+]/[-]/[~]` diff prefix and its colour: diff mode
-    /// passes `true`; inspect mode passes `false` so entries render as plain,
-    /// neutrally-coloured names with no diff decoration.
+    /// Recompute the filtered indices from the given entries, filter, and sort
+    /// mode. The rows themselves are built when drawn (see [`entry_line`]);
+    /// `show_badges` is remembered for them.
     pub(crate) fn recompute<T: DiffEntry>(
         &mut self,
         entries: &[T],
@@ -551,11 +584,8 @@ impl SectionViewState {
         sort: SortMode,
         show_badges: bool,
     ) {
-        // Width of the delta column shown under the delta sorts ("1.00e-12" is 8).
-        const DELTA_WIDTH: usize = 8;
         debug_assert!(self.dirty, "recompute called on non-dirty SectionViewState");
         self.filtered_indices.clear();
-        self.cached_lines.clear();
         for (i, entry) in entries.iter().enumerate() {
             if ignore_order && entry.is_order_only() {
                 continue;
@@ -572,32 +602,8 @@ impl SectionViewState {
         if let Some(relative) = relative {
             sort_indices_by_delta(entries, &mut self.filtered_indices, relative);
         }
-        for &i in &self.filtered_indices {
-            let entry = &entries[i];
-            let line = if show_badges {
-                let kind = entry.kind();
-                let style = kind_style(kind);
-                let mut spans = vec![Span::styled(kind_prefix(kind), style), Span::raw(" ")];
-                // Under a delta sort, surface the magnitude driving the order as
-                // a fixed-width column so the ranking is readable at a glance.
-                if let Some(relative) = relative {
-                    let delta = match entry.sort_delta(relative) {
-                        Some(delta) => format!("{delta:>DELTA_WIDTH$.2e} "),
-                        None => format!("{:>DELTA_WIDTH$} ", ""),
-                    };
-                    spans.push(Span::styled(delta, delta_column()));
-                }
-                spans.push(Span::styled(entry.name().to_owned(), style));
-                Line::from(spans)
-            } else {
-                // Inspect mode: plain name, no diff badge, default text colour.
-                // No indent either: with no badge column to line up with, it
-                // was only dead space after the selection gutter.
-                Line::from(vec![Span::styled(entry.name().to_owned(), text())])
-            };
-            self.cached_lines.push(line);
-        }
-        debug_assert_eq!(self.filtered_indices.len(), self.cached_lines.len(), "filtered indices and cached lines must be in sync");
+        self.badges = show_badges;
+        self.relative = relative;
         self.dirty = false;
     }
 
@@ -608,10 +614,11 @@ impl SectionViewState {
         &self.filtered_indices
     }
 
-    /// Return cached indices, cached sidebar lines, and a mutable list state.
-    pub fn indices_lines_and_state_mut(&mut self) -> (&[usize], &[Line<'static>], &mut ListState) {
-        debug_assert!(!self.dirty, "indices_lines_and_state_mut called on dirty SectionViewState");
-        (&self.filtered_indices, &self.cached_lines, &mut self.list_state)
+    /// Return the cached indices, how their rows are built (`badges`, `relative`)
+    /// and a mutable list state.
+    pub fn rows_and_state_mut(&mut self) -> (&[usize], bool, Option<bool>, &mut ListState) {
+        debug_assert!(!self.dirty, "rows_and_state_mut called on dirty SectionViewState");
+        (&self.filtered_indices, self.badges, self.relative, &mut self.list_state)
     }
 }
 

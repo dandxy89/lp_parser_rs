@@ -185,6 +185,83 @@ fn bench_detail(c: &mut Criterion) {
     group.finish();
 }
 
+/// Searching, and opening a list, on a model of about a million entries
+/// (700,000 variables and 300,000 constraints).
+fn bench_search(c: &mut Criterion) {
+    use std::time::{Duration, Instant};
+
+    let mut app = inspect_app(&big_model(700_000, 300_000));
+    eprintln!("search bench haystack: {} entries", app.search_haystack.len());
+    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).expect("test terminal must build");
+
+    // The first time a section is shown: its list is built.
+    let mut group = c.benchmark_group("section");
+    group.sample_size(10);
+    group.bench_function("first_visit_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                app.set_section(Section::Summary);
+                app.invalidate_cache();
+                let start = Instant::now();
+                app.set_section(Section::Variables);
+                draw(&mut terminal, &mut app);
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    group.finish();
+
+    let mut group = c.benchmark_group("search");
+    group.sample_size(10);
+    app.search_popup.visible = true;
+    let set = |app: &mut App, query: &str| {
+        app.search_popup.query = tui_input::Input::new(query.to_owned());
+        app.recompute_search_popup();
+    };
+    // One more character on a query the previous keystroke already answered.
+    group.bench_function("fuzzy_keystroke_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                set(&mut app, "plant00");
+                let start = Instant::now();
+                set(&mut app, "plant000");
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    // A broad query: "plan" matches every constraint name, so there are 300,000 results.
+    group.bench_function("fuzzy_keystroke_broad_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                set(&mut app, "pla");
+                let start = Instant::now();
+                set(&mut app, "plan");
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    // The first `c:` query builds the content buffer for every entry.
+    group.bench_function("content_first_build_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                app.search_content_buffer = Vec::new();
+                let start = Instant::now();
+                set(&mut app, "c:zzz");
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    group.finish();
+}
+
 /// The raw view of a modified constraint whose text has `RAW_LINES` lines.
 fn bench_raw_view(c: &mut Criterion) {
     const RAW_LINES: u32 = 25_000;
@@ -386,7 +463,7 @@ fn bench_editor(c: &mut Criterion) {
 }
 
 #[cfg(feature = "editor")]
-criterion_group!(benches, bench_detail, bench_raw_view, bench_overlays, bench_sort, bench_reload, bench_editor);
+criterion_group!(benches, bench_detail, bench_raw_view, bench_search, bench_overlays, bench_sort, bench_reload, bench_editor);
 #[cfg(not(feature = "editor"))]
-criterion_group!(benches, bench_detail, bench_raw_view, bench_overlays, bench_sort, bench_reload);
+criterion_group!(benches, bench_detail, bench_raw_view, bench_search, bench_overlays, bench_sort, bench_reload);
 criterion_main!(benches);
