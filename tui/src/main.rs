@@ -45,7 +45,7 @@ mod ui;
 mod watch;
 mod widgets;
 
-use std::io::{self, Write as _, stderr};
+use std::io::{self, IsTerminal as _, Write as _, stderr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -357,7 +357,70 @@ fn run_event_loop<W: io::Write>(
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+/// Start-up progress on stderr.
+///
+/// With `--summary` every step is a permanent line. Before the viewer opens it
+/// is a single line rewritten in place and erased by [`Progress::finish`], so
+/// nothing is left in the scrollback after the alternate screen closes.
+struct Progress {
+    permanent: bool,
+}
+
+impl Progress {
+    fn new(permanent: bool) -> Self {
+        Self { permanent }
+    }
+
+    /// Announce the step now under way.
+    fn step(&self, message: &str) -> io::Result<()> {
+        if self.permanent {
+            eprintln!("{message}");
+        } else if stderr().is_terminal() {
+            eprint!("\r\x1b[2K{message}");
+        }
+        stderr().flush()
+    }
+
+    /// A result worth keeping, shown only with `--summary`.
+    fn note(&self, message: &str) {
+        if self.permanent {
+            eprintln!("{message}");
+        }
+    }
+
+    /// Erase the transient line.
+    fn finish(&self) -> io::Result<()> {
+        if !self.permanent && stderr().is_terminal() {
+            eprint!("\r\x1b[2K");
+            stderr().flush()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Progress {
+    /// An early error return must not leave the line in front of the message.
+    fn drop(&mut self) {
+        if let Err(error) = self.finish() {
+            eprintln!("cannot clear the progress line: {error}");
+        }
+    }
+}
+
+/// Report a failure the way command-line tools do: `error: <message>` on
+/// stderr (the `Display` form, so a parse error keeps its real line breaks and
+/// caret) and exit status 1.
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args = Cli::parse();
 
     // Validate file existence at the CLI boundary before doing any work.
@@ -422,8 +485,8 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
 
     // Parse both files in parallel using scoped threads.
     let start = Instant::now();
-    eprintln!("Parsing both files in parallel...");
-    stderr().flush()?;
+    let progress = Progress::new(args.summary);
+    progress.step("Parsing both files in parallel...")?;
 
     let (result1, result2) = std::thread::scope(|s| {
         let h1 = s.spawn(|| parse_file(&args.file1));
@@ -434,7 +497,7 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
     let (owned1, analysis1, line_map1, raw_text1) = result1.expect("file1 parse thread panicked")?;
     let (owned2, analysis2, line_map2, raw_text2) = result2.expect("file2 parse thread panicked")?;
 
-    eprintln!(
+    progress.note(&format!(
         "Parsed {} ({} vars, {} cons) and {} ({} vars, {} cons) in {:.1}s",
         args.file1.display(),
         owned1.variable_count(),
@@ -443,11 +506,10 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
         owned2.variable_count(),
         owned2.constraint_count(),
         start.elapsed().as_secs_f64(),
-    );
+    ));
 
     let diff_start = Instant::now();
-    eprint!("Computing diff... ");
-    stderr().flush()?;
+    progress.step("Computing diff...")?;
     let file1_str = args.file1.display().to_string();
     let file2_str = file2.display().to_string();
     let report = build_diff_report(&DiffInput {
@@ -462,7 +524,7 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
         // Cloned so the original options stay available for live rebuilds in the TUI.
         options: diff_options.clone(),
     });
-    eprintln!("done ({:.1}s, {} changes found)", diff_start.elapsed().as_secs_f64(), report.summary().total_changes());
+    progress.note(&format!("Diff done ({:.1}s, {} changes found)", diff_start.elapsed().as_secs_f64(), report.summary().total_changes()));
 
     // Non-interactive summary mode: print and exit.
     if args.summary {
@@ -477,24 +539,25 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
     let raw_text2: Arc<str> = raw_text2.into();
     let app = App::new(report, args.file1.clone(), file2, problem1, problem2, raw_text1, raw_text2, diff_options, line_map1, line_map2);
 
+    progress.finish()?;
     launch_tui(app, args.watch)
 }
 
 /// Inspect mode: parse the single file, build the inspect model, and launch (or summarise).
 fn run_inspect(args: &Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let start = Instant::now();
-    eprintln!("Parsing file...");
-    stderr().flush()?;
+    let progress = Progress::new(args.summary);
+    progress.step("Parsing file...")?;
 
     let (owned, analysis, line_map, raw_text) = parse_file(&args.file1)?;
 
-    eprintln!(
+    progress.note(&format!(
         "Parsed {} ({} vars, {} cons) in {:.1}s",
         args.file1.display(),
         owned.variable_count(),
         owned.constraint_count(),
         start.elapsed().as_secs_f64(),
-    );
+    ));
 
     let file_str = args.file1.display().to_string();
     let report = inspect_model::build_inspect_report(&file_str, &owned, &line_map, analysis);
@@ -509,13 +572,12 @@ fn run_inspect(args: &Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync
     let raw_text: Arc<str> = raw_text.into();
     let app = App::new_inspect(report, args.file1.clone(), problem, raw_text, line_map);
 
+    progress.finish()?;
     launch_tui(app, args.watch)
 }
 
 /// Shared TUI lifecycle: set up the terminal, run the event loop, and restore.
 fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    eprintln!("Launching viewer...");
-
     // Set up terminal — enable_raw_mode() must happen before EventHandler::new()
     // because the event thread immediately starts polling for key events.
     enable_raw_mode()?;

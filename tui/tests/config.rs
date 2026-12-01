@@ -66,3 +66,34 @@ fn a_bad_value_names_the_file_key_and_value() {
     let message = String::from_utf8_lossy(&output.stderr);
     assert!(message.contains(".lp.toml") && message.contains("diff.rel_tol") && message.contains("-2"), "{message}");
 }
+
+#[test]
+fn a_parse_error_is_printed_readably_and_exits_with_one() {
+    let repo = Repo::new();
+    fs::write(repo.0.join("bad.lp"), "Minimize\n obj: x\nSubject To\n c1: x >= \nEnd\n").expect("write bad.lp");
+    let output = Command::new(env!("CARGO_BIN_EXE_lp_diff"))
+        .current_dir(&repo.0)
+        .env("HOME", repo.0.join("home"))
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("LP_CONFIG")
+        .args(["--summary", "--theme", "mono", "bad.lp"])
+        .output()
+        .expect("lp_diff starts");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("error: failed to parse"), "{stderr}");
+    assert!(stderr.contains('\n') && !stderr.contains("\\n"), "line breaks must be real: {stderr}");
+    assert!(!stderr.contains("\\\""), "quotes must not be escaped: {stderr}");
+}
+
+#[test]
+fn a_bad_config_value_is_printed_readably_and_exits_with_one() {
+    let repo = Repo::new();
+    fs::write(repo.0.join(".lp.toml"), "[tui]\nreduce_motion = \"yes\"\n").expect("write .lp.toml");
+    let output = repo.run(&[]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("error: "), "{stderr}");
+    assert!(stderr.contains("tui.reduce_motion"), "{stderr}");
+    assert!(!stderr.contains("Invalid {"), "the Debug form leaked: {stderr}");
+}
