@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "lp-lsp"
-version = "1.0.2"
+version = "1.1.0"
 dependencies = [
  "criterion",
  "futures",
@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "lp_parser_tui"
-version = "4.1.2"
+version = "4.2.0"
 dependencies = [
  "arboard",
  "clap",
@@ -1893,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "parse_lp"
-version = "4.1.1"
+version = "4.2.0"
 dependencies = [
  "csv",
  "lp_parser_rs",
