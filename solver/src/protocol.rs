@@ -84,6 +84,7 @@ pub enum Diagnose {
 
 /// `HiGHS`'s `presolve` option.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "highs", derive(clap::ValueEnum))]
 #[serde(rename_all = "lowercase")]
 pub enum Presolve {
     On,

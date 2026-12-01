@@ -23,6 +23,10 @@ required-features = ["highs"]
 name = "cli"
 required-features = ["highs"]
 
+[[test]]
+name = "cli_files"
+required-features = ["highs"]
+
 [package.metadata.binstall]
 pkg-url = "{ repo }/releases/download/lp-highs-v{ version }/lp-highs-{ version }-{ target }{ archive-suffix }"
 bin-dir = "lp-highs-{ version }-{ target }/{ bin }{ binary-ext }"
@@ -39,14 +43,19 @@ default = ["highs"]
 # The HiGHS bindings (built from source with cmake and a C++ compiler). Without
 # it only the `protocol` module is built, so consumers that merely speak the
 # helper protocol (the language server) pull in no C++ toolchain.
-highs = ["dep:highs", "dep:highs-sys", "dep:lp_parser_rs"]
+highs = ["dep:highs", "dep:highs-sys", "dep:lp_parser_rs", "dep:clap", "dep:signal-hook"]
 
 [dependencies]
 lp_parser_rs = { path = "../rust", version = "5", optional = true }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
+clap = { version = "4.6", features = ["derive"], optional = true }
 highs = { version = "2.4.0", optional = true }
 highs-sys = { version = "1.15.0", optional = true }
 
 [lints]
 workspace = true
+
+# Cancels a running solve on Ctrl-C; there is no SIGINT to catch elsewhere.
+[target.'cfg(unix)'.dependencies]
+signal-hook = { version = "0.3", optional = true }

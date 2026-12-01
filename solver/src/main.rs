@@ -2,18 +2,21 @@
 //!
 //! * `lp-highs info`: one JSON object describing the helper, exit 0.
 //! * `lp-highs --version`: `lp-highs <version>`.
-//! * `lp-highs solve`: one request on stdin, one response on stdout, progress
-//!   as NDJSON on stderr. Exit 0 whenever a response was written (infeasible
-//!   included), 2 for usage and protocol errors, 1 for internal failure.
+//! * `lp-highs solve` (no arguments): one request on stdin, one response on
+//!   stdout, progress as NDJSON on stderr. Exit 0 whenever a response was
+//!   written (infeasible included), 2 for usage and protocol errors, 1 for
+//!   internal failure.
+//! * `lp-highs solve|probe|diagnose|iis|ranging|ray|presolve FILE`: the same
+//!   machinery from a file path, with text or JSON output (see [`cli`]).
+
+mod cli;
+mod exit;
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
 use lp_highs::protocol::{ErrorKind, HelperInfo, MAX_REQUEST_BYTES, PROTOCOL_VERSION, SolveRequest, SolveResponse};
-
-const EXIT_INTERNAL: u8 = 1;
-const EXIT_USAGE: u8 = 2;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -25,13 +28,19 @@ fn main() -> ExitCode {
         ["info"] => info(),
         ["solve"] => std::panic::catch_unwind(solve).unwrap_or_else(|_| {
             eprintln!("lp-highs: internal failure (panic)");
-            ExitCode::from(EXIT_INTERNAL)
+            ExitCode::from(exit::INTERNAL)
         }),
-        _ => {
-            eprintln!("usage: lp-highs <info | solve | --version>");
-            ExitCode::from(EXIT_USAGE)
-        }
+        _ => run_cli(),
     }
+}
+
+/// The file-based subcommands. clap reports usage errors itself, with exit 2.
+fn run_cli() -> ExitCode {
+    use clap::Parser;
+    std::panic::catch_unwind(|| cli::run(cli::Cli::parse())).unwrap_or_else(|_| {
+        eprintln!("lp-highs: internal failure (panic)");
+        ExitCode::from(exit::INTERNAL)
+    })
 }
 
 fn info() -> ExitCode {
@@ -48,7 +57,7 @@ fn info() -> ExitCode {
         }
         Err(error) => {
             eprintln!("lp-highs: cannot serialise info: {error}");
-            ExitCode::from(EXIT_INTERNAL)
+            ExitCode::from(exit::INTERNAL)
         }
     }
 }
@@ -81,7 +90,7 @@ fn solve() -> ExitCode {
             if let Err(error) = write_response(&SolveResponse::failure(ErrorKind::Protocol, message)) {
                 eprintln!("lp-highs: {error}");
             }
-            return ExitCode::from(EXIT_USAGE);
+            return ExitCode::from(exit::USAGE);
         }
     };
 
@@ -99,7 +108,7 @@ fn solve() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("lp-highs: {message}");
-            ExitCode::from(EXIT_INTERNAL)
+            ExitCode::from(exit::INTERNAL)
         }
     }
 }
