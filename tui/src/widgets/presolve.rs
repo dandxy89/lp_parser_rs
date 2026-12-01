@@ -172,10 +172,11 @@ pub fn draw_presolve_log(frame: &mut Frame, area: Rect, app: &mut App) {
 
     // Near-full-screen: the log lines are wide, and a rewrite worth inspecting
     // has more of them than a popup could hold.
-    let popup = crate::widgets::report_rect(area, pane.lines.len());
+    let lines = crate::widgets::wrap_lines(&pane.lines, usize::from(area.width.saturating_sub(2)));
+    let popup = crate::widgets::report_rect(area, lines.len());
 
     let inner_height = popup.height.saturating_sub(2) as usize;
-    let max_scroll = pane.lines.len().saturating_sub(inner_height);
+    let max_scroll = lines.len().saturating_sub(inner_height);
     pane.scroll = pane.scroll.min(max_scroll);
 
     let border_style = Style::default().fg(t.accent).add_modifier(Modifier::BOLD);
@@ -185,7 +186,7 @@ pub fn draw_presolve_log(frame: &mut Frame, area: Rect, app: &mut App) {
         border_style,
     ));
 
-    crate::widgets::draw_scroll_pane(frame, popup, &pane.lines, pane.scroll, block);
+    crate::widgets::draw_scroll_pane(frame, popup, &lines, pane.scroll, block);
 }
 
 /// Summary of the previous run: the headline plus a per-pass breakdown, so the

@@ -315,17 +315,18 @@ pub fn draw_diagnostics(frame: &mut ratatui::Frame, area: ratatui::layout::Rect,
 
     // Near-full-screen: the tables are wide, and the value is in reading
     // several of them against each other.
-    let popup = crate::widgets::report_rect(area, pane.lines.len());
+    let lines = crate::widgets::wrap_lines(&pane.lines, usize::from(area.width.saturating_sub(2)));
+    let popup = crate::widgets::report_rect(area, lines.len());
 
     let inner_height = popup.height.saturating_sub(2) as usize;
-    let max_scroll = pane.lines.len().saturating_sub(inner_height);
+    let max_scroll = lines.len().saturating_sub(inner_height);
     pane.scroll = pane.scroll.min(max_scroll);
 
     let border_style = Style::default().fg(t.accent).add_modifier(Modifier::BOLD);
     let hints = if max_scroll > 0 { "j/k:scroll  Esc:close" } else { "Esc:close" };
     let block = crate::widgets::panel_block(border_style).title(crate::widgets::title_with_hints("Diagnostics", hints, border_style));
 
-    crate::widgets::draw_scroll_pane(frame, popup, &pane.lines, pane.scroll, block);
+    crate::widgets::draw_scroll_pane(frame, popup, &lines, pane.scroll, block);
 }
 
 #[cfg(test)]

@@ -614,3 +614,46 @@ fn snapshot_minimum_terminal_60x15() {
     app.set_section(Section::Constraints);
     insta::assert_snapshot!(render(&mut app, 60, 15).backend());
 }
+
+/// The MIP probe's heuristic reading, with a verdict far longer than a line:
+/// it must wrap with a hanging indent instead of running off the pane.
+fn probe_app(verdict: &str) -> App {
+    let mut app = inspect_app_from(
+        "Minimize\n obj: 100 y1 + 100 y2 + x1 + x2\nSubject To\n demand: x1 + x2 >= 50\n link1: x1 - 1000 y1 <= 0\n link2: x2 - 1000 y2 <= 0\nBinary\n y1 y2\nEnd\n",
+    );
+    let solver = lp_highs::protocol::SolverId { name: "HiGHS".to_owned(), version: "test".to_owned(), helper: "test".to_owned() };
+    let mut outcome = lp_highs::probe::probe_problem(
+        &app.problem1,
+        &lp_highs::probe::ProbeParams::default(),
+        solver,
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .expect("the fixture probes");
+    // Wall-clock times and the version cannot be snapshotted.
+    outcome.timings = lp_highs::protocol::ProbeTimings::default();
+    outcome.verdicts = vec![lp_highs::protocol::ProbeVerdict {
+        code: lp_highs::protocol::VerdictCode::WeakBound,
+        certainty: lp_highs::protocol::Certainty::Heuristic,
+        message: verdict.to_owned(),
+    }];
+    app.analysis = crate::state::AnalysisState::Done {
+        label: "MIP probe",
+        pane: crate::state::ScrollPane { lines: crate::widgets::probe::build_lines(&outcome), scroll: 0, export: None },
+    };
+    app
+}
+
+const LONG_VERDICT: &str = "check each M against the largest value its variable can really take: the relaxation bound is far below the incumbent, which is what a loose big-M link between an indicator and a continuous variable looks like";
+
+#[test]
+fn snapshot_probe_long_verdict_wraps_narrow_80x30() {
+    let mut app = probe_app(LONG_VERDICT);
+    insta::assert_snapshot!(render(&mut app, 80, 30).backend());
+}
+
+#[test]
+fn snapshot_probe_long_verdict_wraps_wide_160x30() {
+    let mut app = probe_app(LONG_VERDICT);
+    insta::assert_snapshot!(render(&mut app, 160, 30).backend());
+}
