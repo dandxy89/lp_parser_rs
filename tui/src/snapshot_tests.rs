@@ -657,3 +657,47 @@ fn snapshot_probe_long_verdict_wraps_wide_160x30() {
     let mut app = probe_app(LONG_VERDICT);
     insta::assert_snapshot!(render(&mut app, 160, 30).backend());
 }
+
+/// A solve result over variables `x`, `y`, `z` and rows `r1`, `r2` (one
+/// dropped from the second result), with the given values and reduced costs.
+fn solve_result(values: [f64; 3], reduced_costs: [f64; 3], rows: &[&str]) -> crate::solver::SolveResult {
+    let named = |data: [f64; 3]| ["x", "y", "z"].iter().zip(data).map(|(name, value)| ((*name).to_owned(), value)).collect::<Vec<_>>();
+    crate::solver::SolveResult {
+        status: "Optimal".to_owned(),
+        objective_value: Some(values.iter().sum()),
+        variables: named(values),
+        reduced_costs: named(reduced_costs),
+        shadow_prices: rows.iter().map(|name| ((*name).to_owned(), 1.0)).collect(),
+        row_values: rows.iter().map(|name| ((*name).to_owned(), 2.0)).collect(),
+        build_time: std::time::Duration::ZERO,
+        solve_time: std::time::Duration::ZERO,
+        extract_time: std::time::Duration::ZERO,
+        solver_log: String::new(),
+        skipped_sos: 0,
+    }
+}
+
+/// An app showing a solve comparison on `tab`: `x` moves in value, `y` only in
+/// reduced cost (so the Variables tab must not flag it), and row `r2` is gone.
+fn solve_comparison_app(tab: crate::state::SolveTab) -> App {
+    let mut app = inspect_app();
+    let r1 = solve_result([1.0, 2.0, 3.0], [0.0, 0.0, 0.0], &["r1", "r2"]);
+    let r2 = solve_result([4.0, 2.0, 3.0], [0.0, 5.0, 0.0], &["r1"]);
+    let diff = crate::solver::diff_results("a.lp".to_owned(), "b.lp".to_owned(), r1, r2, 1e-4);
+    app.solver.state = crate::state::SolveState::DoneBoth(Box::new(diff));
+    app.solver.view.tab = tab;
+    app.rebuild_solve_cache();
+    app
+}
+
+#[test]
+fn snapshot_solve_comparison_summary_100x30() {
+    let mut app = solve_comparison_app(crate::state::SolveTab::Summary);
+    insta::assert_snapshot!(render(&mut app, 100, 30).backend());
+}
+
+#[test]
+fn snapshot_solve_comparison_variables_ignores_a_reduced_cost_only_change_100x30() {
+    let mut app = solve_comparison_app(crate::state::SolveTab::Variables);
+    insta::assert_snapshot!(render(&mut app, 100, 30).backend());
+}

@@ -185,7 +185,9 @@ fn diff_variables(r1: &SolveResult, r2: &SolveResult, threshold: f64) -> Vec<Var
                 let val2 = r2.variables[j].1;
                 let rc1 = r1.reduced_costs.get(i).map(|(_, v)| *v);
                 let rc2 = r2.reduced_costs.get(j).map(|(_, v)| *v);
-                let changed = (val1 - val2).abs() > threshold || opt_diff(rc1, rc2, threshold);
+                // The Variables tab shows values only, so only a value moves the flag: a
+                // reduced-cost move shows up on the Duals tab, which ranks by it.
+                let changed = (val1 - val2).abs() > threshold;
                 let name_ref = NameRef { from_result2: false, index: i as u32 };
                 i += 1;
                 j += 1;
@@ -266,15 +268,6 @@ fn diff_constraints(r1: &SolveResult, r2: &SolveResult, threshold: f64) -> Vec<C
         rows.push(row);
     }
     rows
-}
-
-/// Return `true` if two optional f64 values differ beyond the given threshold.
-fn opt_diff(a: Option<f64>, b: Option<f64>, threshold: f64) -> bool {
-    match (a, b) {
-        (Some(x), Some(y)) => (x - y).abs() > threshold,
-        (None, None) => false,
-        _ => true,
-    }
 }
 
 /// Magnitude key used to rank a dual-value pair: `|Δ|` when both sides are
@@ -452,6 +445,31 @@ mod tests {
             reduced_cost2: rc2,
             changed: false,
         }
+    }
+
+    /// A result with one variable `x` of the given value and reduced cost.
+    fn result_with(value: f64, reduced_cost: f64) -> SolveResult {
+        SolveResult {
+            status: "Optimal".to_owned(),
+            objective_value: Some(0.0),
+            variables: vec![("x".to_owned(), value)],
+            reduced_costs: vec![("x".to_owned(), reduced_cost)],
+            shadow_prices: Vec::new(),
+            row_values: Vec::new(),
+            build_time: std::time::Duration::ZERO,
+            solve_time: std::time::Duration::ZERO,
+            extract_time: std::time::Duration::ZERO,
+            solver_log: String::new(),
+            skipped_sos: 0,
+        }
+    }
+
+    #[test]
+    fn a_variable_is_flagged_for_a_value_change_not_a_reduced_cost_change() {
+        let rows = diff_variables(&result_with(0.0, 0.0), &result_with(0.0, 5.0), 1e-4);
+        assert!(!rows[0].changed, "the Variables tab shows values only, so an unmoved value is not flagged");
+        let rows = diff_variables(&result_with(0.0, 0.0), &result_with(2.0, 0.0), 1e-4);
+        assert!(rows[0].changed);
     }
 
     #[test]
