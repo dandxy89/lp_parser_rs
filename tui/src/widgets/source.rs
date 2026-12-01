@@ -64,7 +64,7 @@ pub fn draw_source(frame: &mut Frame, area: Rect, app: &mut App) {
         };
         let number = Span::styled(
             format!("{:>width$} ", line + 1, width = gutter - 1),
-            Style::default().fg(if line == cursor_line { t.text } else { t.faint }),
+            Style::default().fg(if line == cursor_line { t.text } else { t.muted }),
         );
         let source = editor.line_text(line);
         let style = if source.trim_start().starts_with('\\') { Style::default().fg(t.muted) } else { Style::default().fg(t.text) };
@@ -112,7 +112,7 @@ fn draw_status(frame: &mut Frame, area: Rect, editor: &Editor) {
                 Some(message) => spans.push(Span::styled(format!("  {message}"), Style::default().fg(t.info))),
                 None => spans.push(Span::styled(
                     "  gd gr K ]d [d  :w :q :format :rename :actions  Enter:select entry  Esc:close",
-                    Style::default().fg(t.faint),
+                    Style::default().fg(t.muted),
                 )),
             }
             let position = format!(" {}:{} ", editor.cursor_line() + 1, editor.cursor_column() + 1);

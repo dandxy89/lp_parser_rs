@@ -86,8 +86,10 @@ pub fn panel_block(border_style: Style) -> Block<'static> {
         .border_style(border_style);
     let block = if crate::glyphs::ascii() { block.border_set(ASCII_BORDER) } else { block };
     // A focused panel's title takes its border's colour too; spans that carry
-    // their own colour (a diff badge) keep it.
-    if focused { block.title_style(border_style) } else { block }
+    // their own colour (a diff badge) keep it. An unfocused title is read, not
+    // decoration (it holds the `n/N` position), so it takes `muted`: the border
+    // colour is too faint for text.
+    if focused { block.title_style(border_style) } else { block.title_style(Style::default().fg(theme().muted)) }
 }
 
 /// Line style of a panel border: heavy for the focused panel when the palette
@@ -764,5 +766,26 @@ mod tests {
         assert_eq!(spinner_frame(Duration::from_millis(0)), SPINNER_FRAMES[0]);
         assert_eq!(spinner_frame(Duration::from_millis(150)), SPINNER_FRAMES[1]);
         assert_eq!(spinner_frame(Duration::from_secs(1)), SPINNER_FRAMES[0]);
+    }
+
+    /// The title of an unfocused panel carries the `n/N` position, so it is
+    /// drawn in `muted`, not in the (faint) border colour.
+    #[test]
+    fn an_unfocused_panel_title_is_muted_and_a_focused_one_takes_the_border_colour() {
+        use ratatui::buffer::Buffer;
+        use ratatui::widgets::Widget as _;
+
+        let area = Rect::new(0, 0, 20, 3);
+        let title_fg = |style: Style| {
+            let mut buffer = Buffer::empty(area);
+            panel_block(style).title("Title").render(area, &mut buffer);
+            buffer[(2, 0)].fg
+        };
+        let t = theme();
+        let unfocused = title_fg(Style::default().fg(t.border));
+        assert_eq!(unfocused, t.muted, "an unfocused title is readable");
+        assert_ne!(unfocused, t.border);
+        let focused = title_fg(Style::default().fg(t.border_focus).add_modifier(Modifier::BOLD));
+        assert_eq!(focused, t.border_focus);
     }
 }
