@@ -29,7 +29,7 @@ pkg-fmt = "zip"
 editor = ["dep:lp-lsp", "dep:ls-types"]
 
 [dependencies]
-lp_parser_rs = { path = "../rust", version = "5", features = ["csv", "diff", "serde"] }
+lp_parser_rs = { path = "../rust", version = "5", features = ["config", "csv", "diff", "serde"] }
 lp-highs = { path = "../solver", version = "0.1.0" }
 
 arboard = "3.6.1"

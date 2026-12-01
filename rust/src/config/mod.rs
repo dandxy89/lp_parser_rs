@@ -37,7 +37,7 @@ pub use keys::{KEYS, KeySpec, Kind, OPTIONS_PREFIX, SECTIONS, spec};
 use thiserror::Error;
 pub use toml::Value;
 
-use crate::analysis::{Certainty, DiagnosticCode, DiagnosticFilter, DiagnosticsConfig, IssueSeverity, ModelDiagnostic};
+use crate::analysis::{Certainty, DiagnosticCode, DiagnosticFilter, DiagnosticsConfig, IssueSeverity};
 
 /// The file name of a repository configuration file.
 pub const REPO_FILE_NAME: &str = ".lp.toml";
@@ -347,13 +347,6 @@ pub struct DiagnosticsSettings {
 }
 
 impl DiagnosticsSettings {
-    /// Whether `diagnostic` is reported: at or above `min_severity`, not
-    /// `disabled`, and proven unless `heuristics` is on.
-    #[must_use]
-    pub fn keeps(&self, diagnostic: &ModelDiagnostic) -> bool {
-        self.filter().keeps(diagnostic)
-    }
-
     /// The filter these settings describe: at or above `min_severity`, not
     /// `disabled`, and proven unless `heuristics` is on.
     #[must_use]

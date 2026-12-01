@@ -88,27 +88,30 @@ struct Cli {
     /// Absolute tolerance for numeric comparisons (RHS & coefficients).
     /// Two values compare equal when |a - b| <= `abs_tol`. A tiny epsilon floor
     /// is always applied so ordinary float noise never registers as a change.
-    #[arg(long, default_value_t = 0.0)]
-    abs_tol: f64,
+    /// Default 0, or `[diff] abs_tol` from a configuration file.
+    #[arg(long)]
+    abs_tol: Option<f64>,
 
     /// Relative tolerance for numeric comparisons, scaled by magnitude.
     /// Two values compare equal when |a - b| <= `rel_tol` * max(|a|, |b|).
-    #[arg(long, default_value_t = 0.0)]
-    rel_tol: f64,
+    /// Default 0, or `[diff] rel_tol` from a configuration file.
+    #[arg(long)]
+    rel_tol: Option<f64>,
 
     /// Regex rewrite applied to names in BOTH files before matching.
     /// Takes two values: PATTERN REPLACEMENT. May be repeated; rules apply in order.
     /// Example: `--rename '\[\d+\]' '[i]'` rewrites `x[1]` and `x[2]` to `x[i]`,
     /// so index-shifted entries are matched as the same name.
+    /// Given at all, replaces the rules from a configuration file.
     #[arg(long, num_args = 2, value_names = ["PATTERN", "REPLACEMENT"], action = clap::ArgAction::Append)]
     rename: Vec<String>,
 
     /// Colour palette: `auto` (detect the terminal background, then apply the
     /// theme file in the config directory), a built-in (dark, light, mono,
     /// flat-dark, flat-light, high-contrast, colour-blind), or the path of a
-    /// theme file
-    #[arg(long, default_value = "auto", value_name = "NAME|PATH")]
-    theme: String,
+    /// theme file. Default `auto`, or `[tui] theme` from a configuration file
+    #[arg(long, value_name = "NAME|PATH")]
+    theme: Option<String>,
 
     /// Draw with ASCII only (no box-drawing, braille or arrow glyphs). On by default under a non-UTF-8 locale
     #[arg(long)]
@@ -117,6 +120,10 @@ struct Cli {
     /// Replace the spinner with a static marker
     #[arg(long)]
     reduce_motion: bool,
+
+    /// Read no configuration file (`.lp.toml`, the user file and `LP_CONFIG` are all skipped)
+    #[arg(long)]
+    no_config: bool,
 }
 
 /// Resolve `--theme` to a palette reduced to the terminal's colour depth.
@@ -353,30 +360,52 @@ fn run_event_loop<W: io::Write>(
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args = Cli::parse();
 
-    // Fix the palette before any cached lines are built against it.
-    theme::set_theme(resolve_theme(&args.theme, !args.summary)?);
-    let env = |name: &str| std::env::var(name).ok();
-    glyphs::set_ascii(
-        args.ascii || glyphs::locale_is_not_utf8(env("LC_ALL").as_deref(), env("LC_CTYPE").as_deref(), env("LANG").as_deref()),
-    );
-    glyphs::set_reduce_motion(args.reduce_motion);
-
     // Validate file existence at the CLI boundary before doing any work.
     if !args.file1.exists() {
         return Err(format!("file not found: '{}'", args.file1.display()).into());
     }
 
+    // Files first, then flags on top: a flag always wins over a configuration file.
+    let start = lp_parser_rs::config::model_dir(&args.file1);
+    let loaded = lp_parser_rs::config::load(&lp_parser_rs::config::LoadOptions::from_process(Some(&start), args.no_config))?;
+    for warning in &loaded.warnings {
+        eprintln!("Warning: {warning}");
+    }
+    let tui = loaded.config.tui();
+    let diff = loaded.config.diff();
+    cli_output::set_diagnostics(loaded.config.diagnostics());
+
+    // Fix the palette before any cached lines are built against it.
+    let theme_name = args.theme.clone().unwrap_or(tui.theme);
+    theme::set_theme(resolve_theme(&theme_name, !args.summary).map_err(|error| match (&args.theme, loaded.sources.get("tui.theme")) {
+        (None, source) if source.path().is_some() => format!("{error} (`tui.theme` from {source})"),
+        _ => error,
+    })?);
+    let env = |name: &str| std::env::var(name).ok();
+    glyphs::set_ascii(
+        args.ascii || tui.ascii || glyphs::locale_is_not_utf8(env("LC_ALL").as_deref(), env("LC_CTYPE").as_deref(), env("LANG").as_deref()),
+    );
+    glyphs::set_reduce_motion(args.reduce_motion || tui.reduce_motion);
+
     // Validate + compile comparison options before parsing (fails fast on bad regex).
     // These only affect diff mode, but validating unconditionally keeps the error
     // messages consistent regardless of how many files were supplied.
-    if !args.abs_tol.is_finite() || args.abs_tol < 0.0 {
-        return Err(format!("--abs-tol must be a finite non-negative number, got {}", args.abs_tol).into());
+    let abs_tol = args.abs_tol.unwrap_or(diff.abs_tol);
+    let rel_tol = args.rel_tol.unwrap_or(diff.rel_tol);
+    if !abs_tol.is_finite() || abs_tol < 0.0 {
+        return Err(format!("--abs-tol must be a finite non-negative number, got {abs_tol}").into());
     }
-    if !args.rel_tol.is_finite() || args.rel_tol < 0.0 {
-        return Err(format!("--rel-tol must be a finite non-negative number, got {}", args.rel_tol).into());
+    if !rel_tol.is_finite() || rel_tol < 0.0 {
+        return Err(format!("--rel-tol must be a finite non-negative number, got {rel_tol}").into());
     }
-    let rename_rules = build_rename_rules(&args.rename)?;
-    let diff_options = DiffOptions { abs_tol: args.abs_tol, rel_tol: args.rel_tol, rename_rules };
+    let rename_rules = if args.rename.is_empty() {
+        build_rename_rules(
+            &diff.rename.iter().flat_map(|(pattern, replacement)| [pattern.clone(), replacement.clone()]).collect::<Vec<_>>(),
+        )?
+    } else {
+        build_rename_rules(&args.rename)?
+    };
+    let diff_options = DiffOptions { abs_tol, rel_tol, rename_rules };
 
     // One file → inspect (single-model explorer); two files → diff.
     match args.file2.clone() {
