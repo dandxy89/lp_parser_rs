@@ -33,6 +33,11 @@ pub enum Commands {
     /// Exits 1 when any error-severity issue is found, 2 on failure.
     Analyze(AnalyzeArgs),
 
+    /// List every coded model diagnostic (bounds, rows, numerics, MIP big-M and
+    /// propagation findings with suggestions) and the MIP structure census.
+    /// Exits 1 when any error-severity finding is reported, 2 on failure.
+    Diagnostics(DiagnosticsArgs),
+
     /// Compare two LP or MPS files.
     /// Exits 0 when the problems match, 1 when they differ, 2 on failure.
     #[cfg(feature = "diff")]
@@ -114,6 +119,109 @@ pub struct AnalyzeArgs {
     /// Warn when the largest over the smallest non-zero coefficient magnitude exceeds this
     #[arg(long, default_value = "1000000", value_parser = positive_finite)]
     pub ratio_threshold: f64,
+}
+
+/// Minimum severity of a diagnostic to report.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeverityArg {
+    /// Everything
+    Info,
+    /// Warnings and errors
+    Warning,
+    /// Errors only
+    Error,
+}
+
+/// How sure a diagnostic is.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CertaintyArg {
+    /// A proof from the model as written
+    Proven,
+    /// A smell that may be intentional
+    Heuristic,
+}
+
+/// Broad grouping of a diagnostic.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CategoryArg {
+    /// How the model is put together
+    Structural,
+    /// Magnitudes that strain floating point
+    Numerical,
+    /// Feasibility, redundancy, convexity
+    Mathematical,
+    /// Cost of analysis or solving (MIP big-M, propagation)
+    Performance,
+}
+
+#[derive(clap::Args)]
+pub struct DiagnosticsArgs {
+    /// Path to the LP or MPS file (`.mps` extension reads MPS)
+    pub file: PathBuf,
+
+    /// Write output to file instead of stdout
+    #[arg(short, long)]
+    pub output: Option<PathBuf>,
+
+    /// Output format
+    #[arg(short, long, value_enum, default_value = "text")]
+    pub format: OutputFormat,
+
+    /// Pretty-print structured output (JSON only; YAML is unaffected)
+    #[arg(long)]
+    pub pretty: bool,
+
+    /// Report only findings at or above this severity
+    #[arg(long, value_enum)]
+    pub min_severity: Option<SeverityArg>,
+
+    /// Report only proven findings or only heuristic ones
+    #[arg(long, value_enum)]
+    pub certainty: Option<CertaintyArg>,
+
+    /// Report only this diagnostic code, e.g. `big-m-loose` (repeatable)
+    #[arg(long = "code", value_name = "CODE", action = clap::ArgAction::Append)]
+    pub codes: Vec<String>,
+
+    /// Report only findings in this category
+    #[arg(long, value_enum)]
+    pub category: Option<CategoryArg>,
+
+    /// Warn about coefficients whose magnitude exceeds this
+    #[arg(long, default_value = "1000000000", value_parser = positive_finite)]
+    pub large_coeff_threshold: f64,
+
+    /// Warn about non-zero coefficients whose magnitude is below this
+    #[arg(long, default_value = "0.000000001", value_parser = positive_finite)]
+    pub small_coeff_threshold: f64,
+
+    /// Warn when a right-hand side's magnitude exceeds this
+    #[arg(long, default_value = "1000000000", value_parser = positive_finite)]
+    pub large_rhs_threshold: f64,
+
+    /// Warn when the largest over the smallest non-zero coefficient magnitude exceeds this
+    #[arg(long, default_value = "1000000", value_parser = positive_finite)]
+    pub ratio_threshold: f64,
+
+    /// Slack before a bound or row violation counts as proven
+    #[arg(long, default_value = "0.000001", value_parser = positive_finite)]
+    pub feasibility_tolerance: f64,
+
+    /// Smallest ratio of a big-M coefficient to its tightest valid value that `big-m-loose` reports (at least 1)
+    #[arg(long, default_value = "2", value_parser = positive_finite)]
+    pub big_m_ratio: f64,
+
+    /// The solver's integrality tolerance, used by `big-m-integrality-leak` (in (0, 1))
+    #[arg(long, default_value = "0.000001", value_parser = positive_finite)]
+    pub integrality_tolerance: f64,
+
+    /// Rounds of bound propagation the MIP checks run (0 uses declared bounds only)
+    #[arg(long, default_value_t = 3)]
+    pub propagation_rounds: usize,
+
+    /// Findings kept per code before a `diagnostics-truncated` note
+    #[arg(long, default_value_t = 1000)]
+    pub max_per_code: usize,
 }
 
 /// Parse a threshold that must be a finite number greater than zero.

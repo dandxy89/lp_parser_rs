@@ -41,6 +41,19 @@ fn solver_id() -> SolverId {
 /// status; a probe fails with a "cancelled" error instead). Never panics on bad input: parse failures, unsupported models and
 /// solver failures are all reported as an unsuccessful [`SolveResponse`].
 pub fn run_request(request: &SolveRequest, cancel: &AtomicBool, on_event: impl FnMut(Event)) -> SolveResponse {
+    run_request_with(request, &[], cancel, on_event)
+}
+
+/// [`run_request`] with `extra` `HiGHS` options applied on top of the request's
+/// own, for a solve. A probe honours only the typed [`SolveOptions`], so a
+/// non-empty `extra` fails a probe with [`ErrorKind::Protocol`] rather than
+/// silently ignoring options the caller asked for.
+pub fn run_request_with(
+    request: &SolveRequest,
+    extra: &[(String, String)],
+    cancel: &AtomicBool,
+    on_event: impl FnMut(Event),
+) -> SolveResponse {
     if let Err(violation) = request.validate() {
         let mut response = SolveResponse::failure(ErrorKind::Protocol, violation.to_string());
         // A client that speaks a supported version expects that version back, whatever else is wrong.
@@ -50,12 +63,12 @@ pub fn run_request(request: &SolveRequest, cancel: &AtomicBool, on_event: impl F
         return response;
     }
     // A version-1 client expects its own version back; its requests are plain solves.
-    let mut response = answer(request, cancel, on_event);
+    let mut response = answer(request, extra, cancel, on_event);
     response.protocol = request.protocol;
     response
 }
 
-fn answer(request: &SolveRequest, cancel: &AtomicBool, mut on_event: impl FnMut(Event)) -> SolveResponse {
+fn answer(request: &SolveRequest, extra: &[(String, String)], cancel: &AtomicBool, mut on_event: impl FnMut(Event)) -> SolveResponse {
     let started = Instant::now();
     let mut emit = |phase: Phase| {
         let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -79,11 +92,21 @@ fn answer(request: &SolveRequest, cancel: &AtomicBool, mut on_event: impl FnMut(
     }
 
     if request.mode == Mode::Probe {
+        if !extra.is_empty() {
+            return SolveResponse::failure(
+                ErrorKind::Protocol,
+                "a probe honours only time_limit, threads, presolve and mip_max_nodes options",
+            );
+        }
         return run_probe(&problem, request, cancel, &mut emit);
     }
 
-    let extra = option_pairs(&request.options);
-    let extra_refs: Vec<(&str, &str)> = extra.iter().map(|(key, value)| (*key, value.as_str())).collect();
+    let typed = option_pairs(&request.options);
+    let extra_refs: Vec<(&str, &str)> = typed
+        .iter()
+        .map(|(key, value)| (*key, value.as_str()))
+        .chain(extra.iter().map(|(key, value)| (key.as_str(), value.as_str())))
+        .collect();
     let solved = solve::solve_problem_observed(&problem, &extra_refs, Some(cancel), &mut |phase| {
         emit(match phase {
             SolvePhase::Building => Phase::Building,

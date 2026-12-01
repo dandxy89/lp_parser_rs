@@ -1,7 +1,8 @@
-//! `lp_parser` command-line tool: parse, analyse, compare, convert and solve
+//! `lp_parser` command-line tool: parse, analyse, diagnose, compare, convert and solve
 //! LP and MPS files. Input ending in `.mps` is read as MPS, anything else as LP.
 
 mod cli;
+mod diagnostics;
 
 use std::fs;
 use std::io::{self, Stdout, Write};
@@ -496,8 +497,7 @@ fn cmd_diff(args: &DiffArgs, verbose: bool) -> Result<ExitCode, BoxError> {
 /// through this, so each accepts either format.
 fn read_problem(path: &std::path::Path) -> Result<LpProblem, BoxError> {
     let content = parse_file(path)?;
-    let is_mps = path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("mps"));
-    let problem = if is_mps { LpProblem::parse_mps(&content)? } else { LpProblem::parse(&content)? };
+    let problem = LpProblem::parse_for_path(&content, path)?;
     for warning in &problem.parse_warnings {
         eprintln!("Warning: {warning}");
     }
@@ -714,6 +714,7 @@ fn main() -> ExitCode {
         Commands::Parse(args) => cmd_parse(args, cli.verbose).map(|()| ExitCode::SUCCESS),
         Commands::Info(args) => cmd_info(&args, cli.verbose).map(|()| ExitCode::SUCCESS),
         Commands::Analyze(args) => cmd_analyze(args, cli.verbose),
+        Commands::Diagnostics(args) => diagnostics::cmd_diagnostics(&args, cli.verbose),
         #[cfg(feature = "diff")]
         Commands::Diff(args) => cmd_diff(&args, cli.verbose),
         Commands::Convert(args) => cmd_convert(args, cli.verbose, cli.quiet).map(|()| ExitCode::SUCCESS),

@@ -153,7 +153,7 @@ lp_diff base.lp modified.lp --summary</code></pre>
     <h3>Flags</h3>
     <div class="tablewrap"><table>
       <tr><th>Flag</th><th>Effect</th></tr>
-      <tr><td>--summary</td><td>Print a text report to stdout and exit without launching the TUI: change counts for a diff, or counts and the top analysis issues for one model.</td></tr>
+      <tr><td>--summary</td><td>Print a text report to stdout and exit without launching the TUI: change counts for a diff, or counts and the top analysis issues for one model, plus each file's diagnostics counted by severity.</td></tr>
       <tr><td>--watch</td><td>Reload automatically when an input file changes on disk.</td></tr>
       <tr><td>--abs-tol</td><td>Absolute tolerance: equal when <code>|a - b| &lt;= abs_tol</code>. An epsilon floor always applies, so ordinary float noise never registers as a change.</td></tr>
       <tr><td>--rel-tol</td><td>Relative tolerance, scaled by magnitude: equal when <code>|a - b| &lt;= rel_tol * max(|a|, |b|)</code>.</td></tr>

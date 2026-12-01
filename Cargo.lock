@@ -1444,11 +1444,13 @@ dependencies = [
 name = "lp-highs"
 version = "0.1.0"
 dependencies = [
+ "clap",
  "highs",
  "highs-sys",
  "lp_parser_rs",
  "serde",
  "serde_json",
+ "signal-hook",
 ]
 
 [[package]]

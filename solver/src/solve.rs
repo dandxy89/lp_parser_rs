@@ -381,7 +381,8 @@ const RESERVED_OPTIONS: [&str; 2] = ["log_file", "output_flag"];
 ///
 /// Same format as the `highs` CLI's `--options_file`, so one file serves both.
 /// Reserved keys are dropped here rather than at the call site so the test covers it.
-fn parse_options(text: &str) -> Vec<(&str, &str)> {
+#[must_use]
+pub fn parse_options(text: &str) -> Vec<(&str, &str)> {
     text.lines()
         .map(|line| line.split_once('#').map_or(line, |(before, _)| before))
         .filter_map(|line| line.split_once('='))

@@ -463,6 +463,34 @@ impl LpProblem {
         from_parse_result(parsed, problem_name)
     }
 
+    /// Whether `path` names an MPS file: a `.mps` extension in any case. Every
+    /// command-line tool in this workspace picks its parser with this rule.
+    #[must_use]
+    pub fn is_mps_path(path: &std::path::Path) -> bool {
+        path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| extension.eq_ignore_ascii_case("mps"))
+    }
+
+    /// Parse `input` as the file at `path` would be read: MPS for a `.mps`
+    /// extension (see [`Self::is_mps_path`]), otherwise LP.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use std::path::Path;
+    /// use lp_parser_rs::LpProblem;
+    ///
+    /// let problem = LpProblem::parse_for_path("Minimize\n obj: x\nSubject To\n c1: x >= 1\nEnd", Path::new("model.lp"))?;
+    /// assert_eq!(problem.variable_count(), 1);
+    /// # Ok::<(), lp_parser_rs::LpParseError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `input` is not valid in the format the extension names.
+    pub fn parse_for_path(input: &str, path: &std::path::Path) -> LpResult<Self> {
+        if Self::is_mps_path(path) { Self::parse_mps(input) } else { Self::parse(input) }
+    }
+
     #[inline]
     /// Add a new variable to the problem.
     ///

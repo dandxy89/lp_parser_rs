@@ -183,6 +183,51 @@ issues: []
 ```
 </details>
 
+### `diagnostics`: every coded finding and the MIP census
+
+Lists all model diagnostics (the coded findings described under Library Usage, MIP big-M and propagation findings with their suggestions included) and the MIP structure census. Adds to the `parse` options:
+
+| Option                          | Default | Description                                                              |
+| ------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `--min-severity <S>`            | all     | `info`, `warning` or `error`: report only findings at or above this      |
+| `--certainty <C>`               | all     | `proven` or `heuristic`                                                  |
+| `--code <CODE>`                 | all     | Report only this code, e.g. `big-m-loose`; repeatable                    |
+| `--category <C>`                | all     | `structural`, `numerical`, `mathematical` or `performance`               |
+| `--large-coeff-threshold <F>`   | `1e9`   | As `analyze` (also `--small-coeff-threshold`, `--large-rhs-threshold`, `--ratio-threshold`) |
+| `--feasibility-tolerance <F>`   | `1e-6`  | Slack before a bound or row violation counts as proven                   |
+| `--big-m-ratio <F>`             | `2`     | Smallest M / tightest-M ratio `big-m-loose` reports (at least 1)         |
+| `--integrality-tolerance <F>`   | `1e-6`  | The solver's integrality tolerance, for `big-m-integrality-leak` (in 0..1) |
+| `--propagation-rounds <N>`      | `3`     | Rounds of bound propagation the MIP checks run (`0` = declared bounds only) |
+| `--max-per-code <N>`            | `1000`  | Findings kept per code before a `diagnostics-truncated` note             |
+
+```bash
+lp_parser diagnostics model.lp
+lp_parser diagnostics model.lp --format json --pretty --min-severity warning
+lp_parser diagnostics model.lp --category performance --code big-m-loose --code big-m-unbounded
+lp_parser diagnostics model.lp --propagation-rounds 0 --big-m-ratio 5
+```
+
+```text
+$ lp_parser diagnostics model.lp --category performance
+[WARNING] big-m-unbounded (proven, performance): Big-M row 'ramp' uses M = 1000 but 'q' has no finite upper bound, so M cannot be checked
+    subject: Constraint 'ramp' (variable 'w')
+    related: Variable 'w': switches the row
+    why: A big-M value is only valid if it bounds the row's other terms. Give the variable a bound that follows from the model, then size M from it.
+[INFO] big-m-loose (proven, performance): Big-M row 'max_2' uses M = 1000 but the bounds only need 400 (2.5x tighter)
+    subject: Constraint 'max_2' (variable 'u2')
+    related: Variable 'u2': switches the row
+    why: A loose M weakens the LP relaxation and slows branching. Use the smallest value the variable bounds allow; the row's right-hand side must stay as written.
+    suggest: change the coefficient of 'u2' from -1000 to -400
+...
+Findings: 4 (0 errors, 1 warnings, 3 info)
+MIP structure: 6 binary and 0 general integer variables
+  variable upper bound: 6
+  big-M: 1
+  other: 5
+```
+
+The JSON form is one object (see [For agents and scripts](#for-agents-and-scripts) for every field): `file`, `summary { error, warning, info, total }`, `diagnostics[]`, `truncated[]` and `mipStructure` (`null` without integer variables). Filters apply to everything reported, including the exit code.
+
 ### `diff`: compare two LP or MPS files (requires `diff` feature)
 
 | Option                      | Default | Description                                                              |
@@ -203,15 +248,17 @@ lp_parser diff old.lp new.lp --rename '\[\d+\]$' '[N]' --format json --pretty
 
 #### CI usage
 
-Both `diff` and `analyze` follow the GNU `diff` exit-code convention, so a
+`diff`, `analyze` and `diagnostics` follow the GNU `diff` exit-code convention, so a
 pipeline can gate on unexpected model changes or structural errors:
 
 - `diff` exits `0` when the problems match, `1` when they differ, `2` on failure.
 - `analyze` exits `0` when clean, `1` when any error-severity issue is found, `2` on failure.
+- `diagnostics` exits `0` when no reported finding is an error, `1` when one is, `2` on failure (including an unknown `--code` or an out-of-range threshold).
 
 ```bash
 lp_parser diff baseline.lp candidate.lp --format json > model_diff.json || echo "model changed"
 lp_parser analyze candidate.lp --issues-only || exit 1
+lp_parser diagnostics candidate.lp --min-severity error || exit 1
 ```
 
 ### `convert`: translate to another format
@@ -259,6 +306,66 @@ lp_parser solve problem.lp --format json --pretty
 ```
 
 The selected solver binary must be on your `PATH`. The compatibility layer rejects problems with more than one objective or with strict inequalities (`<`, `>`), ignores SOS constraints with a warning, and treats semi-continuous and semi-integer variables as continuous and integer respectively, also with a warning.
+
+## For agents and scripts
+
+Everything the editor and the TUI report about a model is reachable from the command line, with no LSP, editor or TUI. All commands read LP or MPS (a `.mps` extension reads MPS), write to stdout, and print JSON with `--format json`.
+
+| Capability | Command |
+| --- | --- |
+| Structure, counts | `lp_parser info FILE --format json` |
+| Older structural analysis (scaling, empty rows) | `lp_parser analyze FILE --format json` |
+| Coded diagnostics and MIP census | `lp_parser diagnostics FILE --format json` |
+| Compare two models | `lp_parser diff OLD NEW --format json` |
+| Solve (HiGHS: duals, MIP gap, infeasibility diagnosis) | `lp-highs solve FILE --format json [--time-limit S] [--options highs.opt]` |
+| Root probe of a MIP | `lp-highs probe FILE --format json [--max-nodes N]` |
+| Why is it infeasible (IIS, else cheapest rows to relax) | `lp-highs diagnose FILE --format json` |
+| Minimal conflicting rows and bounds | `lp-highs iis FILE --format json` |
+| Sensitivity ranging of costs and rows | `lp-highs ranging FILE --format json` |
+| Why is it unbounded (ray) | `lp-highs ray FILE --format json` |
+| What presolve removes | `lp-highs presolve FILE --format json` |
+
+Install the solver helper with `cargo install --locked lp-highs`. A typical loop: `diagnostics` to find what is loose, edit the coefficient each `suggestion` names, `diagnostics` again, then `lp-highs probe` to measure the root and `lp-highs solve` to check the answer. [Tuning MIP models](https://dandxy89.github.io/lp_parser_rs/tuning-mip.html) walks one through.
+
+```bash
+lp_parser diagnostics model.lp --format json --min-severity warning || echo "errors found"
+lp_parser diagnostics model.lp --format json --code big-m-loose | jq '.diagnostics[] | {subject: .subject.name, fix: .suggestion}'
+lp-highs probe model.lp --format json --max-nodes 200 --time-limit 60
+lp-highs diagnose model.lp --format json
+```
+
+### `lp_parser diagnostics --format json` fields
+
+| Field | Meaning |
+| --- | --- |
+| `file` | The path as given |
+| `summary` | `error`, `warning`, `info` and `total`: counts of the reported (filtered) findings |
+| `diagnostics[]` | Findings, worst first. Each has `code` (stable kebab-case id), `severity` (`Error`, `Warning` or `Info`, as the library serialises it; `--min-severity` takes them in lower case), `category` (`structural`, `numerical`, `mathematical`, `performance`), `certainty` (`proven` or `heuristic`), `message`, `explanation` (why it matters and how to fix it, or `null`), `subject` (`kind` `Constraint`, `Variable` or `Objective`, `name`, optional `variable` for a coefficient-level finding, `site`), `related[]` (`subject` and `note`) and, when a coefficient edit resolves it, `suggestion` (`coefficientOf`, `current`, `proposed`; absent otherwise) |
+| `truncated[]` | `code` and `dropped`: codes that hit `--max-per-code` |
+| `mipStructure` | `binaryVariables`, `integerVariables` and `rows[]` (`class`, `count`), or `null` without integer variables |
+
+### `lp-highs` file commands
+
+| Command | Output (JSON) |
+| --- | --- |
+| `solve` | `status`, `objectiveValue`, `mipGap`, `timings`, `variables[]` (`name`, `value`, `reducedCost` for an LP), `constraints[]` (`name`, `activity`, `dual` for an LP, `slack`, `binding`), `skipped`, `infeasibility`, `log` (with `--log`) |
+| `probe` | `measured` (`presolve`, `relaxationStatus`, `rootBound`, `boundAfterCuts`, `incumbent`, `gapAfterCuts`, `integerColumns`, `fractionalColumns`, `fractionalFamilies[]`, `search`), `verdicts[]` (heuristic), `timings`, `notes[]` |
+| `diagnose` | `status` and `infeasibility` (`method` `iis` or `elastic`, `constraints[]`, `bounds[]`, `totalViolation`), or `null` when the model is not infeasible |
+| `iis` | `status`, `empty`, `rows[]` and `columns[]` (`name`, `bound`) |
+| `ranging` | `objectiveValue`, `costs[]` and `rows[]` (`name`, `current`, `down`, `up`, `downObjective`, `upObjective`, `containsCurrent`) |
+| `ray` | `status`, `unbounded`, `objectiveRate`, `directions[]` (`name`, `ray`, `cost`, `lower`, `upper`), `suspects[]` |
+| `presolve` | `rowsBefore`, `rowsAfter`, `colsBefore`, `colsAfter`, `nnzAfter`, `removedRows[]`, `removedCols[]`, `infeasible` |
+
+An infinite number is `null` in JSON. `iis`, `ranging` and `ray` relax integrality to answer an LP question and say so in `relaxedIntegrality`. `--options FILE` reads `key = value` lines as `highs.opt` does and applies on top of it (flags win); `solve` passes any HiGHS option through and fails with exit 1 when HiGHS rejects one, and `probe` honours only `time_limit`, `threads` and `presolve` (it warns about any other option and drops it; its node budget comes only from `--max-nodes`, never from `mip_max_nodes` in an options file or `[solver.options]`). Ctrl-C (SIGINT) cancels a running `solve`, `probe` or `diagnose` (a second Ctrl-C exits at once); `solve` and `diagnose` still print what they have and then exit 130.
+
+### Exit codes
+
+| Command | 0 | 1 | 2 | 130 |
+| --- | --- | --- | --- | --- |
+| `lp_parser diagnostics`, `analyze` | no error-severity finding | an error-severity finding was reported | failure: unreadable or unparseable file, bad flag or threshold, unknown `--code` | |
+| `lp_parser diff` | models match | models differ | failure | |
+| `lp-highs solve/probe/diagnose/iis/ranging/ray/presolve FILE` | a result was written (infeasible or unbounded included) | solver or internal failure | usage, unreadable or unparseable file, unsupported model, bad option value | interrupted |
+| `lp-highs info`, bare `lp-highs solve` (stdin protocol) | response written | internal failure | usage or protocol error | |
 
 ## LP Model Explorer and Diff Viewer (`lp_diff`)
 

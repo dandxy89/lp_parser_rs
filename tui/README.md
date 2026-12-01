@@ -69,7 +69,7 @@ Search (`/`), the command palette (`Ctrl+p`), the HiGHS solver (`S`, which solve
 
 ### Summary Mode
 
-`--summary` prints a text report to stdout and exits. In diff mode it prints the change counts; in inspect mode it prints the model's size and up to 20 analysis issues:
+`--summary` prints a text report to stdout and exits. In diff mode it prints the change counts; in inspect mode it prints the model's size and up to 20 analysis issues. Both modes also count each file's coded diagnostics by severity (the full list is `lp_parser diagnostics`):
 
 ```sh
 lp_diff base.lp modified.lp --summary   # diff summary
@@ -87,6 +87,10 @@ Objectives:   +0   -0   ~1   >0   (0 unchanged)
 
 Renamed: 1 (counted once, excluded from added/removed)
 Total: 25 changes
+
+Diagnostics:
+  base.lp: 0 errors, 3 warnings, 12 info
+  modified.lp: 0 errors, 3 warnings, 11 info
 ```
 
 ## Layout

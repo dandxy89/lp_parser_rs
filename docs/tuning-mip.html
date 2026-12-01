@@ -161,8 +161,7 @@
     <h2>Probe the root</h2>
     <p class="lead">The probe solves the LP relaxation, then the MIP with a node limit of one, and reports what the
       root looked like. Run it from <kbd>O</kbd> in <code>lp_diff</code>, <em>LP: Probe MIP Root</em> in VS Code
-      (a Markdown report), the <code>lp/probe</code> request, or <code>lp-highs solve</code> with
-      <code>"mode": "probe"</code>.</p>
+      (a Markdown report), the <code>lp/probe</code> request, or <a href="#cli"><code>lp-highs probe</code></a> from a shell.</p>
 
     <p>On the two versions of the model, measured with <code>lp-highs</code> (HiGHS 1.15):</p>
     <div class="tablewrap"><table>
@@ -183,6 +182,28 @@
       (<em>weak bound</em> for a large gap after cuts, <em>no incumbent</em>, and <em>symmetry</em> after a search past the root with
       <code>mipMaxNodes</code>) point back at the static findings. They are rules of thumb, labelled
       <code>heuristic</code> in the output, and not diagnoses.</div>
+  </div>
+</section>
+
+<section id="cli">
+  <div class="wrap">
+    <p class="sec-label">From the command line</p>
+    <h2>For agents and scripts</h2>
+    <p class="lead">Every step above runs without an editor, LSP or TUI. Each command exits 0 on success and writes JSON
+      with <code>--format json</code>.</p>
+<pre><code><span class="c"># find: coded findings, loose M with a suggested coefficient (exit 1 only on an error-severity finding)</span>
+lp_parser diagnostics uc.lp --category performance --format json --pretty
+
+<span class="c"># measure: root of the MIP, then a short search past it</span>
+lp-highs probe uc.lp --format json --max-nodes 200 --time-limit 60
+
+<span class="c"># check: solve, with infeasibility diagnosed automatically</span>
+lp-highs solve uc.lp --format json</code></pre>
+    <p>Each <code>big-m-loose</code> finding carries <code>suggestion</code> (<code>coefficientOf</code>,
+      <code>current</code>, <code>proposed</code>): edit that coefficient in the subject row, run <code>diagnostics</code> again
+      and compare <code>probe</code>'s <code>rootBound</code> and <code>gapAfterCuts</code>. <code>--big-m-ratio</code>,
+      <code>--propagation-rounds</code> and <code>--integrality-tolerance</code> tune the checks. The full field lists and exit
+      codes are in <a href="index.html#agents">For agents and scripts</a>.</p>
   </div>
 </section>
 

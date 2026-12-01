@@ -27,4 +27,4 @@ mod run;
 pub mod solve;
 
 #[cfg(feature = "highs")]
-pub use run::{highs_version, run_request};
+pub use run::{highs_version, run_request, run_request_with};
