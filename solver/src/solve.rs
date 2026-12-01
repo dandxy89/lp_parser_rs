@@ -374,21 +374,37 @@ static SOLVE_LOG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// `HiGHS` options file picked up from the current directory, if present.
 const OPTIONS_FILE: &str = "highs.opt";
 
-/// Options we set ourselves; a file must not redirect the log the pane reads back.
-const RESERVED_OPTIONS: [&str; 2] = ["log_file", "output_flag"];
+/// Whether `key` is one lp-highs never takes from an options file, a
+/// configuration file or a caller: the two options it sets itself (`log_file`,
+/// `output_flag`: a file must not redirect the log the pane reads back) and
+/// every option that names a file to read or write (`*_file`, `write_*`,
+/// `read_*`), so a shared configuration cannot make a solve touch the disk.
+#[must_use]
+pub fn is_reserved_option(key: &str) -> bool {
+    matches!(key, "log_file" | "output_flag") || key.ends_with("_file") || key.starts_with("write_") || key.starts_with("read_")
+}
 
-/// Parse a `HiGHS` options file: `key = value` per line, `#` comments, blanks skipped.
+/// Every `key = value` of a `HiGHS` options file, reserved keys included.
 ///
 /// Same format as the `highs` CLI's `--options_file`, so one file serves both.
-/// Reserved keys are dropped here rather than at the call site so the test covers it.
+/// Callers that apply the options use [`parse_options`]; this is for reporting
+/// what that drops.
 #[must_use]
-pub fn parse_options(text: &str) -> Vec<(&str, &str)> {
+pub fn parse_all_options(text: &str) -> Vec<(&str, &str)> {
     text.lines()
         .map(|line| line.split_once('#').map_or(line, |(before, _)| before))
         .filter_map(|line| line.split_once('='))
         .map(|(key, value)| (key.trim(), value.trim()))
-        .filter(|(key, value)| !key.is_empty() && !value.is_empty() && !RESERVED_OPTIONS.contains(key))
+        .filter(|(key, value)| !key.is_empty() && !value.is_empty())
         .collect()
+}
+
+/// Parse a `HiGHS` options file: `key = value` per line, `#` comments, blanks
+/// skipped. Reserved keys ([`is_reserved_option`]) are dropped here rather than
+/// at the call site so the test covers it.
+#[must_use]
+pub fn parse_options(text: &str) -> Vec<(&str, &str)> {
+    parse_all_options(text).into_iter().filter(|(key, _)| !is_reserved_option(key)).collect()
 }
 
 /// Set one `HiGHS` option from its string form, discovering the option's type.
@@ -528,7 +544,7 @@ pub(crate) fn register_cancel(model: &mut highs::Model, cancel: &AtomicBool) -> 
 ///
 /// `extra` is applied *after* `highs.opt`, so a caller-supplied preset wins over
 /// a stale options file in the working directory. Keys reserved by the solve
-/// itself (see `RESERVED_OPTIONS`) are ignored, as they are for the file.
+/// itself (see [`is_reserved_option`]) are ignored, as they are for the file.
 ///
 /// # Errors
 ///
@@ -590,10 +606,7 @@ fn solve_logged(
     observer: &mut dyn FnMut(SolvePhase),
 ) -> Result<SolveResult, String> {
     debug_assert!(!problem.variables.is_empty(), "cannot solve a problem with no variables");
-    debug_assert!(
-        extra.iter().all(|(key, _)| !RESERVED_OPTIONS.contains(key)),
-        "extra options must not redirect the solver log: {extra:?}"
-    );
+    debug_assert!(extra.iter().all(|(key, _)| !is_reserved_option(key)), "extra options must not redirect the solver log: {extra:?}");
 
     observer(SolvePhase::Building);
     let build_start = Instant::now();
@@ -679,7 +692,7 @@ fn configure_and_run(
     // Unlike the options file, these are load-bearing: a caller asked for this
     // exact configuration, and silently solving the default under its label
     // would make a profile row a lie.
-    for (key, value) in extra.iter().filter(|(key, _)| !RESERVED_OPTIONS.contains(key)) {
+    for (key, value) in extra.iter().filter(|(key, _)| !is_reserved_option(key)) {
         set_option_value(&mut highs_model, key, value)?;
         applied_options.push(format!("{key} = {value}"));
     }
@@ -934,6 +947,17 @@ fn diagnose(problem: &LpProblem, cancel: Option<&AtomicBool>) -> Result<Infeasib
 mod tests {
     use super::*;
 
+    /// `lp_parser_rs::config` keeps its own list of options a repository file may set; none may be one this
+    /// crate reserves. That list lives in a crate this one depends on, so the pairing is pinned here.
+    #[test]
+    fn no_reserved_option_is_settable_from_a_repository_file() {
+        for key in ["log_file", "output_flag", "solution_file", "write_solution_to_file", "read_basis_file", "write_model_file"] {
+            assert!(is_reserved_option(key), "{key}");
+            let spec = lp_parser_rs::config::spec(&format!("{}{key}", lp_parser_rs::config::OPTIONS_PREFIX)).expect("an options key");
+            assert!(!spec.repo, "a repository file may not set {key}");
+        }
+    }
+
     #[test]
     fn parse_options_handles_comments_blanks_and_reserved_keys() {
         let text = "\
@@ -944,6 +968,9 @@ run_crossover=off   # trailing comment\n\
 time_limit = 300\n\
 log_file = /tmp/hijack.log\n\
 output_flag = false\n\
+solution_file = /tmp/x.sol\n\
+write_solution_to_file = true\n\
+read_basis_file = /etc/passwd\n\
 malformed line\n\
 empty =\n";
 
