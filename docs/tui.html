@@ -72,6 +72,7 @@
       <a href="index.html#lsp">LSP</a>
       <a href="index.html#python">Python</a>
       <a href="index.html#install">Install</a>
+      <a href="tuning-mip.html">Tuning MIPs</a>
       <a href="showcase/">Showcase</a>
       <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
     </div>
@@ -450,9 +451,9 @@ time_limit = 300</code></pre>
 <section id="answers">
   <div class="wrap">
     <p class="sec-label">When it does not solve</p>
-    <h2>Four questions<span class="dim"> the status line cannot answer</span></h2>
+    <h2>Five questions<span class="dim"> the status line cannot answer</span></h2>
     <p class="lead">A solve that comes back <em>Infeasible</em> or <em>Unbounded</em> says the model is wrong but not
-      where. These four panes ask HiGHS for more than the status.</p>
+      where. These panes ask HiGHS for more than the status.</p>
 
     <h3><kbd>U</kbd>: which variable runs away</h3>
     <p>An unbounded model has a direction you can travel forever while the objective keeps improving. HiGHS can produce
@@ -491,7 +492,7 @@ time_limit = 300</code></pre>
       slack row, report a range that does not contain the RHS.</div>
 
     <h3><kbd>B</kbd>: would another configuration be faster</h3>
-    <p>The same model solved under six HiGHS configurations, with times side by side. The last row applies
+    <p>The same model solved under six HiGHS configurations, with times side by side. The baseline is capped at 300 s and the other presets at ten times its time; on a MIP, use <kbd>O</kbd> instead. The last row applies
       <a href="#rewrite">the rewrite rules</a> first and includes their cost in its total, so it shows whether the rewrite
       pays for itself.</p>
 
@@ -510,6 +511,31 @@ time_limit = 300</code></pre>
       measured. Later presets are capped by a budget derived from the baseline, so one pathological
       configuration cannot hold the sweep open. Each row also carries its objective: a configuration that returns a
       <em>different</em> optimum is a bug to be flagged, not a speed-up to be taken.</div>
+
+    <h3><kbd>O</kbd>: where a MIP stands at the root</h3>
+    <p>A MIP that will not finish usually fails at the root, before branching starts. The probe solves the LP
+      relaxation, then the MIP with a node limit of one, and shows what HiGHS found: presolve's reductions, the
+      relaxation's bound, the bound after the root's cuts, the incumbent the root heuristics reached, and which integer
+      columns are still fractional, grouped by name family (<code>ship_3_12</code> and <code>ship[4]</code> both count
+      under <code>ship</code>). It needs at least one integer or binary column.</p>
+
+<pre class="tty"><code><span class="hdr">  Measured (read from HiGHS)</span>
+  presolve              <span class="dim">4 &#8594; 0 rows, 6 &#8594; 0 columns, 0 non-zeros left</span>
+  LP relaxation         Optimal &#183; root bound 18891.25
+  bound after cuts      20100
+  incumbent             20100
+  fractional integers   3 of 3 integer columns at the LP relaxation
+
+  <span class="hdr">Heuristic reading (rules of thumb, not findings)</span>
+  <span class="dim">nothing stands out at the root</span></code></pre>
+
+    <div class="note"><b>The two halves carry different weight.</b> The measured block is read from HiGHS. The
+      heuristic reading is a rule of thumb over those figures: a large gap after cuts suggests loose big-M coefficients,
+      no incumbent suggests a primal problem. It can be wrong, and an empty reading is not a clean bill of health. The probe runs
+      up to four stages (a presolve, the relaxation, the root and a search when nodes are allowed), each limited to 30 s; closing the pane cancels it. The
+      semi-continuous, indicator and quadratic constructs are refused.</div>
+    <p>For a worked example that uses it alongside the static findings, see
+      <a href="tuning-mip.html">Tuning MIP models</a>.</p>
 
     <div class="note"><b>A ray, an IIS and ranging are all LP concepts</b>, resting on a basis a MIP does not have. Each
       pane relaxes integrality first and reports how many columns it relaxed, so a MIP still gets an answer and you know
