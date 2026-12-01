@@ -24,13 +24,42 @@ module alone, with no C++ toolchain and no `lp_parser_rs` in the tree:
 lp-highs = { version = "0.1", default-features = false }
 ```
 
-## The `lp-highs` helper
+## `lp-highs` from the command line
+
+Every capability takes a file path (LP, or MPS with a `.mps` extension), so no JSON request is needed. `--format text` (default) is for people, `--format json` (with `--pretty`) for scripts and agents.
+
+```sh
+lp-highs solve model.lp --time-limit 60 --options highs.opt --format json
+lp-highs probe model.lp --max-nodes 200          # root triage of a MIP
+lp-highs diagnose model.lp                       # IIS, else the cheapest rows to relax
+lp-highs iis model.lp                            # minimal conflicting rows and bounds
+lp-highs ranging model.lp                        # cost and row-activity ranging
+lp-highs ray model.lp                            # the ray an unbounded model runs along
+lp-highs presolve model.lp                       # what HiGHS presolve removes
+```
+
+| Flag | Applies to | Effect |
+|---|---|---|
+| `-f, --format text\|json`, `--pretty` | all | Output format; `--pretty` indents JSON |
+| `--time-limit S` | `solve`, `probe`, `diagnose` | Wall-clock limit in seconds (per stage for a probe: presolve, relaxation, root, search) |
+| `--options FILE` | `solve`, `probe`, `diagnose` | `highs.opt`-style `key = value` file, applied on top of a `highs.opt` in the working directory; flags win. `solve` rejects an option HiGHS refuses (exit 1); `probe` honours only `time_limit`, `threads` and `presolve` and warns about the rest (its node budget is `--max-nodes`, never the file's `mip_max_nodes`) |
+| `--mip-rel-gap`, `--presolve on\|off\|choose`, `--threads`, `--mip-max-nodes` | `solve` | Typed solver options |
+| `--no-diagnose`, `--log` | `solve` | Skip the infeasibility diagnosis; include the HiGHS log |
+| `--max-nodes N`, `--presolve`, `--threads` | `probe` | Nodes to search past the root (default 0) and the matching options |
+
+JSON output: `solve` prints the protocol's `SolveOutcome` and `probe` its `ProbeOutcome` (field lists below); `diagnose` prints `{status, infeasibility}`; `iis`, `ranging`, `ray` and `presolve` print their lists (`rows`/`columns`, `costs`/`rows`, `directions`/`suspects`, `removedRows`/`removedCols`) plus `skippedSos` and `durationMs`; `iis`, `ranging` and `ray` add `relaxedIntegrality`, and `iis` and `ray` add `status`. An infinite number is `null`. The root README lists every field.
+
+Exit codes: 0 when a result was written (infeasible and unbounded models included), 2 for usage errors, an unreadable or unparseable file, an unsupported model or a bad option value, 1 for solver or internal failure, and 130 after Ctrl-C. Ctrl-C (SIGINT, Unix) cancels a running `solve`, `probe` or `diagnose` cleanly, and a second Ctrl-C exits at once; `solve` and `diagnose` still print what they reached. `iis`, `ranging`, `ray` and `presolve` relax integrality (reported as `relaxedIntegrality`) and are not interruptible.
+
+## The `lp-highs` helper (protocol)
 
 ```text
 lp-highs info        one JSON object: name, version, protocol, HiGHS version
 lp-highs --version   lp-highs <version>
-lp-highs solve       one JSON request on stdin, one JSON response on stdout
+lp-highs solve       (no arguments) one JSON request on stdin, one JSON response on stdout
 ```
+
+The file-based commands above are unaffected; bare `solve` and `info` keep their protocol behaviour and exit codes.
 
 Progress is streamed on stderr as one JSON object per line
 (`{"event":"phase","phase":"building","elapsedMs":12}`; phases are `parsing`,
