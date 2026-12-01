@@ -61,7 +61,8 @@ pub fn render_detail_plain(app: &App) -> Option<String> {
         Section::Variables => {
             let entry = app.report.variables.entries.get(app.selected_entry_index()?)?;
             let mut lines = yank_header("Variable", &entry.name, entry.kind, inspect);
-            lines.extend(if inspect { build_inspect_variable(entry) } else { build_variable_detail(entry) });
+            let usage = (inspect).then(|| app.variable_usage.as_ref().map(|usage| usage.of(&app.report, &entry.name))).flatten();
+            lines.extend(if inspect { build_inspect_variable(entry, usage.as_ref()) } else { build_variable_detail(entry) });
             Some(plain(&lines))
         }
         Section::Constraints => {

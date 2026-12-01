@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lp_parser_rs::interner::NameId;
 use lp_parser_rs::problem::LpProblem;
@@ -30,6 +30,7 @@ use crate::state::{
 };
 pub use crate::state::{AppMode, DiffFilter, Focus, SearchResult, Section, SectionViewState};
 use crate::watch::{WatchSession, WatchState};
+use crate::widgets::raw_diff::RawText;
 
 /// State for the `Ctrl+P` command palette overlay.
 pub struct CommandPaletteState {
@@ -52,6 +53,10 @@ pub struct SearchPopupState {
     pub query: tui_input::Input,
     /// Ranked search results spanning all sections.
     pub results: Vec<SearchResult>,
+    /// The query `results` were computed for, so a longer query that extends it
+    /// can narrow them instead of searching everything again. `None` after the
+    /// haystack was rebuilt.
+    pub computed_for: Option<String>,
     /// Currently highlighted result index in the pop-up.
     pub selected: usize,
     /// Scroll offset for the detail preview pane inside the pop-up.
@@ -73,6 +78,11 @@ pub struct LayoutRects {
     /// Per-tab `(start_x, end_x)` column ranges in the tab bar, exclusive end.
     /// Updated each frame by the tab bar renderer for mouse hit-testing.
     pub tab_bounds: [(u16, u16); 5],
+    /// The whole screen of the last full draw, so a mouse event can be mapped
+    /// onto an overlay whose rectangle is a function of it.
+    pub screen: Rect,
+    /// Row and per-tab `(start_x, end_x)` columns of the solve results' tab bar.
+    pub solve_tabs: (u16, [(u16, u16); 5]),
 }
 
 /// How a status-bar flash is coloured, and how long it stays.
@@ -90,6 +100,17 @@ pub enum FlashLevel {
     Err,
 }
 
+/// How long a flash that expires stays in the status bar: a base time, plus
+/// time to read each character, up to a cap. A path in an export confirmation
+/// needs longer than "Yanked".
+fn flash_duration(message: &str) -> Duration {
+    const BASE: Duration = Duration::from_millis(1500);
+    const PER_CHARACTER: Duration = Duration::from_millis(40);
+    const CAP: Duration = Duration::from_secs(6);
+    let characters = u32::try_from(message.chars().count()).unwrap_or(u32::MAX);
+    (BASE + PER_CHARACTER.saturating_mul(characters)).min(CAP)
+}
+
 /// Status-bar flash state (it began as the yank confirmation, hence the name).
 pub struct YankState {
     /// When the flash was raised; `None` when no flash is showing.
@@ -104,6 +125,17 @@ impl YankState {
     /// Whether the flash clears itself on a timer (everything but errors).
     pub(crate) const fn expires(&self) -> bool {
         self.flash.is_some() && !matches!(self.level, FlashLevel::Err)
+    }
+
+    /// Clear a flash that has outlived its time. Returns whether it did, so the
+    /// caller paints the frame without it. A standing error never expires.
+    pub(crate) fn expire(&mut self, now: Instant) -> bool {
+        let Some(raised) = self.flash else { return false };
+        if self.expires() && now.saturating_duration_since(raised) >= flash_duration(&self.message) {
+            self.clear();
+            return true;
+        }
+        false
     }
 
     /// Drop the flash.
@@ -202,7 +234,7 @@ pub struct SolverSession {
     pub key: String,
     /// Completed solves kept across overlay closes, newest last. Never
     /// invalidated piecemeal: an input change reloads the files, which
-    /// replaces the whole session (see `apply_reload`), and any edit that does
+    /// replaces the whole session (see `install_reload`), and any edit that does
     /// not reload (a what-if RHS) produces a different key.
     ///
     /// ponytail: linear scan over at most `SOLVE_CACHE_CAPACITY` entries; make
@@ -479,6 +511,9 @@ pub struct App {
 
     /// Pre-built flat haystack for the search pop-up (built once in `App::new`).
     pub(crate) search_haystack: Vec<HaystackEntry>,
+    /// Which constraints each variable appears in (inspect mode), built when a
+    /// variable's detail is first drawn and dropped when the report is rebuilt.
+    pub variable_usage: Option<crate::inspect_model::VariableUsage>,
 
     /// Re-usable buffer for fuzzy search name references, avoiding per-keystroke `Vec` allocation.
     /// Rebuilt when the haystack changes (indices correspond 1:1 with `search_haystack`).
@@ -818,6 +853,8 @@ impl App {
                 detail_height: 0,
                 detail_content_lines: 0,
                 tab_bounds: [(0, 0); 5],
+                screen: Rect::default(),
+                solve_tabs: (0, [(0, 0); 5]),
             },
             yank: YankState { flash: None, message: String::new(), level: FlashLevel::Info },
             pending_yank: PendingYank::None,
@@ -825,6 +862,7 @@ impl App {
                 visible: false,
                 query: tui_input::Input::default(),
                 results: Vec::new(),
+                computed_for: None,
                 selected: 0,
                 scroll: 0,
                 regex_error: None,
@@ -842,6 +880,7 @@ impl App {
             detail_view: DetailView::default(),
             search_name_buffer: names,
             search_haystack: haystack,
+            variable_usage: None,
             search_content_buffer: Vec::new(),
             coeff_row_cache: None,
             summary_lines,
@@ -1020,11 +1059,11 @@ impl App {
     }
 
     /// Rebuild the diff report from the stored problems with the current
-    /// `diff_options`, then refresh every report-derived cache.
+    /// `diff_options` on this thread, then refresh every report-derived cache.
     ///
-    /// Self-contained on purpose: the single rebuild path shared by live
-    /// tolerance changes and watch reloads (`poll_watch` re-parses, replaces
-    /// `problem1`/`problem2`/line maps, then calls this).
+    /// The app itself rebuilds on a worker (`rebuild_for_tolerance`,
+    /// `spawn_reload`); this is the synchronous form the tests use.
+    #[cfg(test)]
     pub fn rebuild_report(&mut self) {
         self.rebuild_report_inner(true);
     }
@@ -1078,9 +1117,15 @@ impl App {
         self.search_name_buffer = names;
         self.search_content_buffer.clear();
 
+        // The pop-up's results index the old haystack.
+        self.search_popup.computed_for = None;
+
         // The `n`/`N` repeat list holds entry indices into the old report.
         self.last_search.clear();
         self.last_search_cursor = 0;
+
+        // The variable usage index describes the old report.
+        self.variable_usage = None;
 
         // Summary lines + cached summary (respects the active ignore_order setting).
         self.rebuild_summary();
@@ -1137,11 +1182,13 @@ impl App {
 
     /// Extract raw LP text for the currently selected entry from both files.
     ///
-    /// Returns `(old_text, new_text)` where each is `None` if the entry
-    /// does not exist in that file or is a variable (not supported).
-    pub fn extract_raw_texts(&self) -> (Option<&str>, Option<&str>) {
+    /// Returns `(old_text, new_text)`: [`RawText::Absent`] where the entry does
+    /// not exist in that file (or is a variable, which has no raw view), and
+    /// [`RawText::Unavailable`] where it exists but the format (MPS) keeps no
+    /// source positions.
+    pub fn extract_raw_texts(&self) -> (RawText<'_>, RawText<'_>) {
         let Some(entry_index) = self.selected_entry_index() else {
-            return (None, None);
+            return (RawText::Absent, RawText::Absent);
         };
         match self.active_section {
             Section::Constraints => {
@@ -1158,24 +1205,28 @@ impl App {
                 let new = Self::lookup_objective_text(name, &self.problem2, &self.raw_text2);
                 (old, new)
             }
-            _ => (None, None),
+            _ => (RawText::Absent, RawText::Absent),
         }
     }
 
     /// Look up a constraint by name in a problem and extract its raw text.
-    fn lookup_constraint_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> Option<&'a str> {
-        let name_id = problem.name_id(name)?;
-        let constraint = problem.constraints.get(&name_id)?;
-        let offset = constraint.byte_offset()?;
-        Some(crate::widgets::raw_diff::extract_entry_text(raw_text, offset))
+    fn lookup_constraint_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> RawText<'a> {
+        let Some(constraint) = problem.name_id(name).and_then(|id| problem.constraints.get(&id)) else {
+            return RawText::Absent;
+        };
+        constraint
+            .byte_offset()
+            .map_or(RawText::Unavailable, |offset| RawText::Text(crate::widgets::raw_diff::extract_entry_text(raw_text, offset)))
     }
 
     /// Look up an objective by name in a problem and extract its raw text.
-    fn lookup_objective_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> Option<&'a str> {
-        let name_id = problem.name_id(name)?;
-        let objective = problem.objectives.get(&name_id)?;
-        let offset = objective.byte_offset?;
-        Some(crate::widgets::raw_diff::extract_entry_text(raw_text, offset))
+    fn lookup_objective_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> RawText<'a> {
+        let Some(objective) = problem.name_id(name).and_then(|id| problem.objectives.get(&id)) else {
+            return RawText::Absent;
+        };
+        objective
+            .byte_offset
+            .map_or(RawText::Unavailable, |offset| RawText::Text(crate::widgets::raw_diff::extract_entry_text(raw_text, offset)))
     }
 
     /// Switch the active palette and rebuild everything that cached styled text.
@@ -1692,30 +1743,39 @@ impl App {
     /// re-arms automatically on the tick after the result is applied, so a
     /// change made during the parse is still picked up.
     pub fn poll_watch(&mut self) {
-        if !self.watch.enabled {
+        // An editor save reloads through the same worker, watch mode or not.
+        if !self.watch.enabled && self.watch.receive.is_none() {
             return;
         }
 
         if let Some(receive) = &self.watch.receive {
+            let after_save = self.watch.after_save;
             match receive.try_recv() {
-                Ok(Ok(parsed)) => {
+                Ok(Ok(reloaded)) => {
                     self.watch.receive = None;
+                    self.watch.after_save = false;
                     #[cfg(feature = "editor")]
                     if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
                         // The buffer is newer than the disk: keep it, and the old model.
                         self.flash_warn("file changed on disk; unsaved editor changes kept (reload skipped)");
                         return;
                     }
-                    self.apply_reload(*parsed);
+                    self.install_reload(*reloaded);
                 }
                 Ok(Err(error)) => {
                     // Keep the old report; the watcher retries on the next change.
                     self.watch.receive = None;
-                    self.flash_error(format!("reload failed: {error}"));
+                    self.watch.after_save = false;
+                    self.flash_error(if after_save {
+                        format!("saved, but the model no longer parses: {error}")
+                    } else {
+                        format!("reload failed: {error}")
+                    });
                 }
                 Err(mpsc::TryRecvError::Empty) => {} // still parsing
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.watch.receive = None;
+                    self.watch.after_save = false;
                     self.flash_error(format!("reload failed: {}", crate::disconnected("parse")));
                 }
             }
@@ -1735,19 +1795,20 @@ impl App {
         }
     }
 
-    /// Spawn a background thread that re-parses both files, mirroring the
-    /// `spawn_solver` mpsc pattern so the UI stays responsive.
-    fn spawn_reload(&mut self) {
-        debug_assert!(self.watch.enabled, "spawn_reload called while watch mode is disabled");
-        debug_assert!(self.watch.receive.is_none(), "spawn_reload called while a reload is already in flight");
-
+    /// Spawn a background thread that re-parses the files and builds the
+    /// report, mirroring the `spawn_solver` mpsc pattern so the UI stays
+    /// responsive. A reload still in flight is superseded: its receiver is
+    /// dropped, so its result is never installed.
+    pub(crate) fn spawn_reload(&mut self) {
         let path1 = self.file1_path.clone();
         let path2 = self.file2_path.clone();
+        let (mode, options) = (self.mode, self.diff_options.clone());
         let (sender, receiver) = mpsc::channel();
         self.watch.receive = Some(receiver);
+        self.watch.after_save = false;
 
         std::thread::spawn(move || {
-            let outcome = crate::watch::reload_files(&path1, &path2);
+            let outcome = crate::watch::reload_files(&path1, &path2, mode, &options);
             // The receiver is dropped if the app quit, so a failed send is
             // expected and deliberately silent: stderr is the alternate screen
             // ratatui is drawing into, and printing there garbles the frame.
@@ -1755,26 +1816,61 @@ impl App {
         });
     }
 
-    /// Apply a completed reload on the main thread: replace the problems and
-    /// derived inputs, rebuild the diff report, and reset the solver session
-    /// (stale solve results and diagnoses would be misleading; old `Arc`s held
-    /// by finished solver threads are harmless).
-    pub(crate) fn apply_reload(&mut self, parsed: (ParsedFile, ParsedFile)) {
-        let ((problem1, analysis1, line_map1, raw_text1), (problem2, analysis2, line_map2, raw_text2)) = parsed;
+    /// Install a finished reload on the main thread: swap in the problems and
+    /// the report the worker built, and reset what described the old models.
+    /// Only caches are rebuilt here, not the report.
+    pub(crate) fn install_reload(&mut self, reloaded: crate::watch::Reloaded) {
+        let crate::watch::Reloaded { first, second, report, abs_tol, rel_tol } = reloaded;
+        // Inspect mode has the one file, on both sides.
+        self.set_files(first, second);
+        let selected_name = self.selected_entry_name().map(str::to_owned);
+        self.report = report;
+        self.install_report(true, selected_name.as_deref());
+        self.reset_after_reload();
+        // The user cycled a tolerance while the worker ran: the report is stale.
+        if self.mode == AppMode::Diff
+            && (abs_tol.to_bits() != self.diff_options.abs_tol.to_bits() || rel_tol.to_bits() != self.diff_options.rel_tol.to_bits())
+        {
+            self.rebuild_for_tolerance();
+        }
+    }
 
+    /// Replace the models and their derived inputs with freshly parsed files.
+    /// `second` is `None` when file 2 is file 1 (inspect mode).
+    fn set_files(&mut self, first: ParsedFile, second: Option<ParsedFile>) {
+        let (problem1, analysis1, line_map1, raw_text1) = first;
         self.problem1 = Arc::new(problem1);
-        self.problem2 = Arc::new(problem2);
         self.line_map1 = line_map1;
-        self.line_map2 = line_map2;
         self.raw_text1 = raw_text1.into();
-        self.raw_text2 = raw_text2.into();
-
-        // rebuild_report sources the analyses from the current report, so the
-        // fresh ones must be installed first.
         self.report.analysis1 = analysis1;
-        self.report.analysis2 = analysis2;
-        self.rebuild_report();
+        if let Some((problem2, analysis2, line_map2, raw_text2)) = second {
+            self.problem2 = Arc::new(problem2);
+            self.line_map2 = line_map2;
+            self.raw_text2 = raw_text2.into();
+            self.report.analysis2 = analysis2;
+        } else {
+            self.problem2 = Arc::clone(&self.problem1);
+            self.line_map2 = self.line_map1.clone();
+            self.raw_text2 = Arc::clone(&self.raw_text1);
+            self.report.analysis2 = self.report.analysis1.clone();
+        }
+    }
 
+    /// Apply parsed files on the main thread, building the report here. The
+    /// worker path ([`App::install_reload`]) is what the UI uses; this is the
+    /// synchronous equivalent for callers that already hold parsed files.
+    #[cfg(test)]
+    pub(crate) fn apply_reload(&mut self, parsed: (ParsedFile, ParsedFile)) {
+        let (first, second) = parsed;
+        self.set_files(first, Some(second));
+        self.rebuild_report();
+        self.reset_after_reload();
+    }
+
+    /// Reset the solver session and everything computed from the old models
+    /// after a reload: stale solve results and diagnoses would be misleading;
+    /// old `Arc`s held by finished solver threads are harmless.
+    fn reset_after_reload(&mut self) {
         // Interrupt a running solve before the session goes, and carry its
         // cancel flag over: the worker still holds a clone until it exits, and
         // that is what keeps a new solve from starting alongside it.
@@ -1819,8 +1915,9 @@ impl App {
     /// in response to input, so the main loop skips idle-tick repaints.
     #[allow(clippy::missing_const_for_fn)] // const only without the editor feature
     pub fn is_animating(&self) -> bool {
-        self.yank.expires()
-            || self.watch.is_reloading()
+        // A flash is not animation: it is painted once when raised and once
+        // when it expires (see `YankState::expire`), not on every tick between.
+        self.watch.is_reloading()
             || matches!(self.solver.state, SolveState::Running { .. } | SolveState::RunningBoth { .. })
             || matches!(self.solver.diagnosis, DiagnosisState::Running { .. })
             || matches!(self.analysis, AnalysisState::Running { .. })
@@ -2071,10 +2168,15 @@ impl App {
             "haystack must be populated when report has entries"
         );
 
+        // A query that extends the last one can only lose results, so it searches
+        // those instead of every entry.
+        let candidates = self.narrowing_candidates();
+
         self.search_popup.results.clear();
         self.search_popup.selected = 0;
         self.search_popup.scroll = 0;
         self.search_popup.regex_error = None;
+        self.search_popup.computed_for = Some(self.search_popup.query.value().to_owned());
 
         if self.search_popup.query.value().is_empty() {
             self.populate_all_search_results();
@@ -2089,11 +2191,33 @@ impl App {
         match mode {
             SearchMode::Fuzzy => {
                 // Fuzzy mode has no prefix — pattern is the entire query.
-                self.populate_fuzzy_results();
+                self.populate_fuzzy_results(candidates.as_deref());
             }
-            SearchMode::Regex | SearchMode::Substring => self.populate_filtered_results(),
-            SearchMode::Content => self.populate_content_results(),
+            SearchMode::Regex | SearchMode::Substring => self.populate_filtered_results(candidates.as_deref()),
+            SearchMode::Content => self.populate_content_results(candidates.as_deref()),
         }
+    }
+
+    /// The haystack indices the current query can match, when it extends the
+    /// query the results were computed for (ascending, so ties rank as they
+    /// would over the whole haystack).
+    ///
+    /// Fuzzy matching here allows no typos, and a substring or content match of
+    /// a longer text is also a match of its prefix, so extending either only
+    /// narrows. A regex can widen as it grows (`a` then `a|b`), so it never narrows.
+    fn narrowing_candidates(&self) -> Option<Vec<usize>> {
+        let previous = self.search_popup.computed_for.as_deref()?;
+        let query = self.search_popup.query.value();
+        if previous.is_empty() || query.len() <= previous.len() || !query.starts_with(previous) {
+            return None;
+        }
+        let (mode, _) = search::parse_query(query);
+        if mode == SearchMode::Regex || mode != search::parse_query(previous).0 {
+            return None;
+        }
+        let mut candidates: Vec<usize> = self.search_popup.results.iter().map(|result| result.haystack_index).collect();
+        candidates.sort_unstable();
+        Some(candidates)
     }
 
     /// Populate search results with all entries (no query filter).
@@ -2102,7 +2226,6 @@ impl App {
             self.search_popup.results.push(SearchResult {
                 section: entry.section,
                 entry_index: entry.index,
-                score: 0,
                 match_indices: Vec::new(),
                 haystack_index,
                 kind: entry.kind,
@@ -2112,7 +2235,7 @@ impl App {
 
     /// Populate search results using fuzzy matching.
     /// For fuzzy mode the pattern is always the full query (no prefix).
-    fn populate_fuzzy_results(&mut self) {
+    fn populate_fuzzy_results(&mut self, candidates: Option<&[usize]>) {
         debug_assert!(
             self.search_name_buffer.len() == self.search_haystack.len(),
             "search_name_buffer out of sync with search_haystack ({} != {})",
@@ -2120,29 +2243,47 @@ impl App {
             self.search_haystack.len(),
         );
         let config = frizbee::Config::default();
-        let matches = frizbee::Matcher::new(self.search_popup.query.value(), &config).match_list_indices(&self.search_name_buffer);
+        let mut fuzzy = frizbee::Matcher::new(self.search_popup.query.value(), &config);
+        // Scores only: which characters matched is worked out for the rows in view
+        // when they are drawn, not for every one of a million results.
+        let ranked = match candidates {
+            Some(candidates) => {
+                let names: Vec<&str> = candidates.iter().map(|&index| self.search_name_buffer[index].as_str()).collect();
+                let mut found = fuzzy.match_list(&names);
+                // Indices into the narrowed list, back to the haystack's.
+                for matched in &mut found {
+                    matched.index = u32::try_from(candidates[matched.index as usize]).expect("haystack indices fit u32");
+                }
+                found
+            }
+            None => fuzzy.match_list(&self.search_name_buffer),
+        };
 
-        for matched in matches {
+        self.search_popup.results.reserve(ranked.len());
+        for matched in ranked {
             let haystack_index = matched.index as usize;
             let entry = &self.search_haystack[haystack_index];
-            // frizbee returns indices in reverse order; sort ascending for highlighting.
-            let mut indices: Vec<usize> = matched.indices.into_iter().map(|i| i as usize).collect();
-            indices.sort_unstable();
             self.search_popup.results.push(SearchResult {
                 section: entry.section,
                 entry_index: entry.index,
-                score: matched.score,
-                match_indices: indices,
+                match_indices: Vec::new(),
                 haystack_index,
                 kind: entry.kind,
             });
         }
     }
 
+    /// The haystack indices to test: the narrowed `candidates`, or all `len`.
+    fn haystack_range(candidates: Option<&[usize]>, len: usize) -> impl Iterator<Item = usize> + '_ {
+        let all = candidates.is_none().then_some(0..len).into_iter().flatten();
+        let narrowed = candidates.unwrap_or_default().iter().copied();
+        all.chain(narrowed)
+    }
+
     /// Populate search results using regex or substring matching.
     ///
     /// Must not be called for fuzzy mode — that uses `populate_fuzzy_results` instead.
-    fn populate_filtered_results(&mut self) {
+    fn populate_filtered_results(&mut self, candidates: Option<&[usize]>) {
         debug_assert!(
             !matches!(search::parse_query(self.search_popup.query.value()).0, SearchMode::Fuzzy),
             "populate_filtered_results called with Fuzzy query; use populate_fuzzy_results instead"
@@ -2151,12 +2292,12 @@ impl App {
         // Surface an invalid regex to the pop-up UI — it would otherwise
         // silently match nothing.
         self.search_popup.regex_error = compiled.regex_error();
-        for (haystack_index, entry) in self.search_haystack.iter().enumerate() {
+        for haystack_index in Self::haystack_range(candidates, self.search_haystack.len()) {
+            let entry = &self.search_haystack[haystack_index];
             if compiled.matches(&self.search_name_buffer[haystack_index]) {
                 self.search_popup.results.push(SearchResult {
                     section: entry.section,
                     entry_index: entry.index,
-                    score: 0,
                     match_indices: Vec::new(),
                     haystack_index,
                     kind: entry.kind,
@@ -2189,19 +2330,19 @@ impl App {
     }
 
     /// Populate search results using full-text content matching (`c:` mode).
-    fn populate_content_results(&mut self) {
+    fn populate_content_results(&mut self, candidates: Option<&[usize]>) {
         debug_assert!(
             matches!(search::parse_query(self.search_popup.query.value()).0, SearchMode::Content),
             "populate_content_results called with a non-content query"
         );
         self.ensure_search_content();
         let compiled = CompiledSearch::compile(self.search_popup.query.value());
-        for (haystack_index, entry) in self.search_haystack.iter().enumerate() {
+        for haystack_index in Self::haystack_range(candidates, self.search_haystack.len()) {
+            let entry = &self.search_haystack[haystack_index];
             if compiled.matches(&self.search_content_buffer[haystack_index]) {
                 self.search_popup.results.push(SearchResult {
                     section: entry.section,
                     entry_index: entry.index,
-                    score: 0,
                     match_indices: Vec::new(),
                     haystack_index,
                     kind: entry.kind,
@@ -2378,6 +2519,114 @@ mod tests {
         assert!(app.diagnostics.is_some(), "the finished pane is installed");
     }
 
+    /// A scratch directory holding `files`, removed by the caller.
+    fn scratch_files(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lp_diff_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).expect("scratch file");
+        }
+        dir
+    }
+
+    /// Run the reload worker to completion through `poll_watch`.
+    fn finish_reload(app: &mut App) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while app.watch.receive.is_some() {
+            assert!(Instant::now() < deadline, "the reload worker never finished");
+            app.poll_watch();
+            std::thread::yield_now();
+        }
+    }
+
+    /// The results of `query` as `(haystack index, match indices)`, computed with or without narrowing.
+    fn search_results(app: &mut App, query: &str, narrow: bool) -> Vec<(usize, Vec<usize>)> {
+        app.search_popup.query = tui_input::Input::new(query.to_owned());
+        if !narrow {
+            app.search_popup.computed_for = None;
+        }
+        app.recompute_search_popup();
+        app.search_popup.results.iter().map(|r| (r.haystack_index, r.match_indices.clone())).collect()
+    }
+
+    #[test]
+    fn a_query_that_extends_the_last_narrows_to_exactly_what_a_fresh_search_finds() {
+        let vars = (0..300).fold(String::new(), |mut text, i| {
+            use std::fmt::Write as _;
+            write!(text, " + {} x{i}_Alpha{}", i % 7 + 1, i % 3).expect("writing to a String cannot fail");
+            text
+        });
+        let source = format!("min\nobj:{vars}\nst\nc1: x1_Alpha1 + x2_Alpha2 >= 1\nc12: x12_Alpha0 >= 2\nend\n");
+        let mut app = crate::snapshot_tests::inspect_app_from(&source);
+        app.search_popup.visible = true;
+        app.recompute_search_popup();
+        for chain in [
+            ["x", "x1", "x12", "x12_A"],
+            ["s:x", "s:x1", "s:x12", "s:x12_alpha0"],
+            ["c:x", "c:x1", "c:x12", "c:x12_a"],
+            ["r:x", "r:x1", "r:x12", "r:x12$"],
+        ] {
+            app.search_popup.query.reset();
+            app.search_popup.computed_for = None;
+            for query in chain {
+                let narrowed = search_results(&mut app, query, true);
+                let fresh = search_results(&mut app, query, false);
+                assert_eq!(narrowed, fresh, "narrowing changed the results for {query:?}");
+                assert!(!fresh.is_empty() || query == "x12_A" || query == "r:x12$", "the fixture matches {query:?}");
+            }
+        }
+        // A regex that widens as it grows must not be narrowed.
+        app.search_popup.computed_for = None;
+        let one = search_results(&mut app, "r:x1", true);
+        let widened = search_results(&mut app, "r:x1|x2", true);
+        assert!(widened.len() > one.len(), "an alternation matches more than its first branch");
+    }
+
+    #[test]
+    fn inspect_mode_reloads_the_one_file_once_and_builds_the_report_off_thread() {
+        let dir = scratch_files("reload_inspect", &[("m.lp", crate::snapshot_tests::BASE_LP)]);
+        let path = dir.join("m.lp");
+        let reloaded = crate::watch::reload_files(&path, &path, AppMode::Inspect, &DiffOptions::default()).expect("the model reloads");
+        assert!(reloaded.second.is_none(), "inspect mode parses the file once, not once per side");
+        assert_eq!(reloaded.report.constraints.entries.len(), 2, "the worker built the report");
+
+        let mut app = crate::snapshot_tests::inspect_app_from("min\nobj: x\nst\nc9: x >= 1\nend\n");
+        app.file1_path = path.clone();
+        app.file2_path = path;
+        app.install_reload(*reloaded);
+        assert_eq!(app.report.constraints.entries.len(), 2, "the installed report is the worker's");
+        assert!(Arc::ptr_eq(&app.problem1, &app.problem2), "both sides share the one parse");
+        std::fs::remove_dir_all(dir).expect("scratch dir removed");
+    }
+
+    #[test]
+    fn a_save_reloads_through_the_worker_even_without_watch() {
+        let changed = crate::snapshot_tests::BASE_LP.replace("c1: x + y >= 2", "c1: x + y >= 7");
+        let dir = scratch_files("reload_save", &[("a.lp", crate::snapshot_tests::BASE_LP), ("b.lp", &changed)]);
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
+        app.file1_path = dir.join("a.lp");
+        app.file2_path = dir.join("b.lp");
+        assert!(!app.watch.enabled, "no --watch");
+        app.spawn_reload();
+        assert!(app.is_animating(), "ticks keep polling while the worker runs");
+        finish_reload(&mut app);
+        assert_eq!(app.report.constraints.counts.modified, 1, "the changed file is now what the report compares");
+        std::fs::remove_dir_all(dir).expect("scratch dir removed");
+    }
+
+    #[test]
+    fn a_tolerance_cycled_during_a_reload_rebuilds_the_installed_report() {
+        let dir = scratch_files("reload_tol", &[("a.lp", crate::snapshot_tests::BASE_LP), ("b.lp", crate::snapshot_tests::BASE_LP)]);
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
+        app.file1_path = dir.join("a.lp");
+        app.file2_path = dir.join("b.lp");
+        app.spawn_reload();
+        app.diff_options.rel_tol = 0.5; // the user presses `T` while the worker parses
+        finish_reload(&mut app);
+        assert!(app.report_job.is_some(), "the report built under the old tolerance is rebuilt under the new one");
+        std::fs::remove_dir_all(dir).expect("scratch dir removed");
+    }
+
     #[test]
     fn a_reload_discards_results_computed_from_the_old_models() {
         let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
@@ -2509,7 +2758,7 @@ mod tests {
     fn an_error_flash_stays_until_the_next_key_press() {
         let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
         app.flash_ok("Yanked: x");
-        assert!(app.yank.expires() && app.is_animating(), "a success expires on the timer");
+        assert!(app.yank.expires() && !app.is_animating(), "a success expires on the timer, without per-tick repaints");
 
         app.flash_error("CSV export failed: disk full");
         assert_eq!(app.yank.level, FlashLevel::Err);
@@ -2593,5 +2842,12 @@ mod tests {
         assert_eq!(session.cache.len(), SOLVE_CACHE_CAPACITY, "the cache must not grow past its capacity");
         assert!(session.take_cached("file0").is_none(), "the oldest entry must be evicted");
         assert!(session.take_cached(&format!("file{SOLVE_CACHE_CAPACITY}")).is_some(), "the newest entry must survive");
+    }
+
+    #[test]
+    fn a_longer_flash_stays_longer_up_to_a_cap() {
+        assert_eq!(flash_duration(""), Duration::from_millis(1500));
+        assert!(flash_duration("Wrote a_long_file_name.csv - 12 line(s)") > flash_duration("Yanked"));
+        assert_eq!(flash_duration(&"x".repeat(10_000)), Duration::from_secs(6), "capped");
     }
 }

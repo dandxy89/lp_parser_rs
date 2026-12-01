@@ -170,16 +170,13 @@ pub fn draw_name_list(frame: &mut Frame, area: Rect, app: &mut App) {
             let inner_width = area.width.saturating_sub(2) as usize;
             // Each row is a way into its section: it shows the digit that
             // jumps there, and a click on it does the same.
+            let changed = [counts.variables.changed(), counts.constraints.changed(), counts.objectives.changed()];
+            // All the labels abbreviate, or none: one row alone in short form reads as a typo.
+            let short = overview_needs_short_labels(changed, inner_width);
             let items: Vec<ListItem> = OVERVIEW_SECTIONS
                 .into_iter()
-                .map(|section| {
-                    let count = match section {
-                        Section::Variables => counts.variables.changed(),
-                        Section::Constraints => counts.constraints.changed(),
-                        _ => counts.objectives.changed(),
-                    };
-                    ListItem::new(overview_row(section, count, inner_width))
-                })
+                .zip(changed)
+                .map(|(section, count)| ListItem::new(overview_row(section, count, inner_width, short)))
                 .collect();
 
             let block = panel_block(Style::default().fg(t.border)).title(" Overview ");
@@ -197,16 +194,27 @@ pub fn draw_name_list(frame: &mut Frame, area: Rect, app: &mut App) {
 /// row `i` of the Overview opens `OVERVIEW_SECTIONS[i]`.
 pub const OVERVIEW_SECTIONS: [Section; 3] = [Section::Variables, Section::Constraints, Section::Objectives];
 
+/// Whether any Overview row's full label leaves no gap before its count in
+/// `width` columns, so every row should use the short label.
+fn overview_needs_short_labels(counts: [usize; 3], width: usize) -> bool {
+    /// Indent, then the digit and a space.
+    const PREFIX: usize = 2 + 2;
+    OVERVIEW_SECTIONS
+        .into_iter()
+        .zip(counts)
+        .any(|(section, count)| PREFIX + section.label().chars().count() + 1 + count.to_string().len() > width)
+}
+
 /// One Overview row: the section's shortcut digit and label on the left and
 /// its change count right-aligned to `width`, so a large count is never
 /// clipped. The label falls back to its short form when the full one would
 /// not leave a gap.
-fn overview_row(section: Section, count: usize, width: usize) -> Line<'static> {
+fn overview_row(section: Section, count: usize, width: usize, short: bool) -> Line<'static> {
     /// Indent, then the digit and a space.
     const PREFIX: usize = 2 + 2;
     let t = theme();
     let count = count.to_string();
-    let label = if PREFIX + section.label().chars().count() + 1 + count.len() <= width { section.label() } else { section.short_label() };
+    let label = if short { section.short_label() } else { section.label() };
     let pad = width.saturating_sub(PREFIX + count.len()).max(label.chars().count() + 1);
     Line::from(vec![
         Span::raw("  "),
@@ -223,30 +231,87 @@ fn overview_row(section: Section, count: usize, width: usize) -> Line<'static> {
 fn draw_section_entry_list(frame: &mut Frame, area: Rect, app: &mut App, section: Section, border_style: Style) {
     debug_assert!(section.list_index().is_some(), "draw_section_entry_list called for static section {section:?}");
     let focused = app.focus == Focus::NameList;
-    let (section_label, total_count) = match section {
-        Section::Variables => ("variables", app.report.variables.counts.total()),
-        Section::Constraints => ("constraints", app.report.constraints.counts.total()),
-        Section::Objectives => ("objectives", app.report.objectives.counts.total()),
+    let (section_label, counts) = match section {
+        Section::Variables => ("variables", app.report.variables.counts),
+        Section::Constraints => ("constraints", app.report.constraints.counts),
+        Section::Objectives => ("objectives", app.report.objectives.counts),
         Section::Summary | Section::Numerics => return,
     };
+    let (total_count, changed_count, unchanged_count) = (counts.total(), counts.changed(), counts.unchanged);
     let idx = section.list_index().expect("list section has a list_index");
     let sort_label = app.sort_mode.label();
-    let (filtered, cached_lines, state) = app.section_states[idx].indices_lines_and_state_mut();
+    let meta = ListMeta { section_label, total_count, changed_count, unchanged_count, border_style, sort_label, focused };
+    let view = &mut app.section_states[idx];
+    match section {
+        Section::Variables => draw_entries_of(frame, area, view, &app.report.variables.entries, &meta),
+        Section::Constraints => draw_entries_of(frame, area, view, &app.report.constraints.entries, &meta),
+        Section::Objectives => draw_entries_of(frame, area, view, &app.report.objectives.entries, &meta),
+        Section::Summary | Section::Numerics => {}
+    }
+}
+
+/// What a name list shows besides its rows.
+struct ListMeta<'a> {
+    section_label: &'a str,
+    total_count: usize,
+    changed_count: usize,
+    unchanged_count: usize,
+    border_style: Style,
+    sort_label: Option<&'a str>,
+    focused: bool,
+}
+
+/// Draw `entries`' name list, building a row only when it is in view.
+fn draw_entries_of<T: crate::diff_model::DiffEntry>(
+    frame: &mut Frame,
+    area: Rect,
+    view: &mut crate::state::SectionViewState,
+    entries: &[T],
+    meta: &ListMeta<'_>,
+) {
+    let (filtered, badges, relative, state) = view.rows_and_state_mut();
+    let row = |position: usize| crate::state::entry_line(&entries[filtered[position]], badges, relative);
     draw_entry_name_list(
         frame,
         area,
-        &NameListParams { filtered_indices: filtered, cached_lines, section_label, total_count, border_style, sort_label, focused },
+        &NameListParams {
+            filtered_indices: filtered,
+            row: &row,
+            section_label: meta.section_label,
+            total_count: meta.total_count,
+            changed_count: meta.changed_count,
+            unchanged_count: meta.unchanged_count,
+            border_style: meta.border_style,
+            sort_label: meta.sort_label,
+            focused: meta.focused,
+        },
         state,
     );
+}
+
+/// Why a name list is empty: nothing exists, nothing changed, or the filter
+/// hides what did.
+fn empty_list_message(params: &NameListParams<'_>) -> String {
+    if params.total_count == 0 {
+        format!("No {}", params.section_label)
+    } else if params.changed_count == 0 {
+        format!("No changes ({} unchanged)", params.unchanged_count)
+    } else {
+        "Filtered out; a clears the filter".to_owned()
+    }
 }
 
 /// Parameters for rendering a section's name list in the sidebar.
 pub struct NameListParams<'a> {
     pub filtered_indices: &'a [usize],
-    /// Pre-built lines (one per filtered entry), cached in `SectionViewState`.
-    pub cached_lines: &'a [Line<'static>],
+    /// Builds the row at a position in `filtered_indices`; called for the rows in view only.
+    pub row: &'a dyn Fn(usize) -> Line<'static>,
     pub section_label: &'a str,
     pub total_count: usize,
+    /// Entries that differ in any way (all of them, whatever the filter hides).
+    pub changed_count: usize,
+    /// Entries identical in both files; never listed in diff mode.
+    pub unchanged_count: usize,
     pub border_style: Style,
     /// Active sort indicator (e.g. "sort:|Δ|"). `None` for the default name sort.
     pub sort_label: Option<&'a str>,
@@ -261,14 +326,7 @@ pub struct NameListParams<'a> {
 /// allocated, keeping the per-frame cost at `O(visible_height)` instead of
 /// `O(total_items)`.  This is critical when the list contains 1M+ entries.
 fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'_>, state: &mut ratatui::widgets::ListState) {
-    debug_assert_eq!(
-        params.filtered_indices.len(),
-        params.cached_lines.len(),
-        "filtered_indices and cached_lines must be the same length for section '{}'",
-        params.section_label,
-    );
-
-    let total_items = params.cached_lines.len();
+    let total_items = params.filtered_indices.len();
     // Inner height excludes the top and bottom border rows.
     let inner_height = area.height.saturating_sub(2) as usize;
 
@@ -289,8 +347,7 @@ fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'
 
     if total_items == 0 || inner_height == 0 {
         let note = if total_items == 0 && inner_height > 0 {
-            let text = if params.total_count > 0 { "Filtered out; a clears the filter" } else { "No entries" };
-            Paragraph::new(Line::styled(text, Style::default().fg(theme().muted))).wrap(Wrap { trim: true })
+            Paragraph::new(Line::styled(empty_list_message(params), Style::default().fg(theme().muted))).wrap(Wrap { trim: true })
         } else {
             Paragraph::new("")
         };
@@ -333,9 +390,8 @@ fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'
     // for the pane lose their middle, not their end, so rows that share a
     // long prefix stay distinguishable.
     let window_end = (offset + inner_height).min(total_items);
-    let visible_lines = &params.cached_lines[offset..window_end];
     let items: Vec<ListItem> =
-        visible_lines.iter().enumerate().map(|(i, line)| ListItem::new(fit_row(line, usable)).style(zebra_style(offset + i))).collect();
+        (offset..window_end).map(|position| ListItem::new(fit_row((params.row)(position), usable)).style(zebra_style(position))).collect();
 
     // Temporary state mapped to the slice coordinate space.
     let mut slice_state = ratatui::widgets::ListState::default().with_offset(0).with_selected(state.selected().map(|s| s - offset));
@@ -358,15 +414,15 @@ fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'
     }
 }
 
-/// Fit a cached sidebar row into `width` columns. The entry name is always the
+/// Fit a sidebar row into `width` columns. The entry name is always the
 /// row's last span (after the badge and any delta column); when the row is too
 /// wide, only the name is shortened, from the middle.
-fn fit_row(line: &Line<'static>, width: usize) -> Line<'static> {
+fn fit_row(line: Line<'static>, width: usize) -> Line<'static> {
     if line.width() <= width {
-        return line.clone();
+        return line;
     }
     let Some((name, prefix)) = line.spans.split_last() else {
-        return line.clone();
+        return line;
     };
     let prefix_width: usize = prefix.iter().map(Span::width).sum();
     let name_width = width.saturating_sub(prefix_width).max(1);
@@ -385,7 +441,10 @@ pub fn draw_empty_detail(frame: &mut Frame, area: Rect, message: &str, border_st
     }
     let t = theme();
     let block = panel_block(border_style).title(" Detail ");
-    let paragraph = Paragraph::new(Line::from(Span::styled(format!("  {message}"), Style::default().fg(t.muted)))).block(block);
+    // Wrapped: a long message (the search pop-up's "nothing changed matches") must not be cut off.
+    let paragraph = Paragraph::new(Line::from(Span::styled(format!("  {message}"), Style::default().fg(t.muted))))
+        .wrap(Wrap { trim: true })
+        .block(block);
     frame.render_widget(paragraph, area);
 }
 
@@ -441,9 +500,17 @@ mod tests {
 
     #[test]
     fn overview_counts_are_right_aligned_and_never_clipped() {
-        let text = |section, count, width| crate::widgets::plain(&[overview_row(section, count, width)]).trim_end_matches('\n').to_owned();
-        assert_eq!(text(Section::Variables, 590, 18), "  2 Variables  590");
-        assert_eq!(text(Section::Constraints, 12_345, 18), "  3 Cons     12345", "a label that leaves no gap is shortened");
-        assert_eq!(text(Section::Objectives, 7, 18).chars().count(), 18);
+        let text = |section, count, width, short| {
+            crate::widgets::plain(&[overview_row(section, count, width, short)]).trim_end_matches('\n').to_owned()
+        };
+        assert_eq!(text(Section::Variables, 590, 18, false), "  2 Variables  590");
+        assert_eq!(text(Section::Constraints, 12_345, 18, true), "  3 Cons     12345");
+        assert_eq!(text(Section::Objectives, 7, 18, false).chars().count(), 18);
+    }
+
+    #[test]
+    fn overview_labels_abbreviate_together() {
+        assert!(!overview_needs_short_labels([590, 7, 7], 18), "everything fits in full");
+        assert!(overview_needs_short_labels([590, 12_345, 7], 18), "one row that does not fit shortens all three");
     }
 }

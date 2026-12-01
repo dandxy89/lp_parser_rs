@@ -45,8 +45,13 @@ fn diff_app() -> App {
 
 /// Build a diff-mode app comparing the two given LP sources.
 pub(crate) fn diff_app_from(base: &str, changed: &str) -> App {
-    let (problem1, analysis1, line_map1, raw_text1) = parse_text(base, false, "a.lp").expect("base LP must parse");
-    let (problem2, analysis2, line_map2, raw_text2) = parse_text(changed, false, "b.lp").expect("changed LP must parse");
+    diff_app_from_format(base, changed, false)
+}
+
+/// Build a diff-mode app comparing two in-memory models, both LP or both MPS.
+fn diff_app_from_format(base: &str, changed: &str, is_mps: bool) -> App {
+    let (problem1, analysis1, line_map1, raw_text1) = parse_text(base, is_mps, "a.lp").expect("base model must parse");
+    let (problem2, analysis2, line_map2, raw_text2) = parse_text(changed, is_mps, "b.lp").expect("changed model must parse");
     let options = DiffOptions::default();
     let report = build_diff_report(&DiffInput {
         file1: "a.lp",
@@ -75,10 +80,36 @@ pub(crate) fn diff_app_from(base: &str, changed: &str) -> App {
 
 /// Render one frame at the given size and return the terminal for snapshotting
 /// (`terminal.backend()` displays the rendered cell grid).
+///
+/// Every scenario is drawn a second time with `--ascii` on, and each cell of
+/// that frame must be ASCII: the flag's promise holds for every screen the
+/// snapshots cover, and for any added later.
 fn render(app: &mut App, width: u16, height: u16) -> Terminal<TestBackend> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal must build");
     terminal.draw(|frame| ui::draw(frame, app)).expect("draw must succeed");
+    assert_ascii_frame(app, width, height);
     terminal
+}
+
+/// Draw `app` with ASCII on and assert that every cell is ASCII.
+fn assert_ascii_frame(app: &mut App, width: u16, height: u16) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test terminal must build");
+    crate::glyphs::set_ascii(true);
+    app.invalidate_cache();
+    terminal.draw(|frame| ui::draw(frame, app)).expect("draw must succeed");
+    let offenders: Vec<String> = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .enumerate()
+        .filter(|(_, cell)| !cell.symbol().is_ascii())
+        .map(|(index, cell)| format!("{:?} at column {}, row {}", cell.symbol(), index % usize::from(width), index / usize::from(width)))
+        .take(5)
+        .collect();
+    crate::glyphs::set_ascii(false);
+    app.invalidate_cache();
+    assert!(offenders.is_empty(), "--ascii drew non-ASCII cells: {offenders:?}\n{}", terminal.backend());
 }
 
 #[test]
@@ -493,4 +524,227 @@ fn snapshot_source_view_80x24() {
     app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('3')));
     app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('v')));
     insta::assert_snapshot!(render(&mut app, 80, 24).backend());
+}
+
+fn press(app: &mut App, keys: &str) {
+    for c in keys.chars() {
+        app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(c)));
+    }
+}
+
+#[test]
+fn snapshot_identical_files_summary_100x30() {
+    let mut app = diff_app_from(BASE_LP, BASE_LP);
+    let terminal = render(&mut app, 100, 30);
+    assert!(frame_contains(&terminal, "No differences: 5 entries compared"), "the summary says the files match");
+    insta::assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_identical_files_constraints_100x30() {
+    let mut app = diff_app_from(BASE_LP, BASE_LP);
+    app.set_section(Section::Constraints);
+    let terminal = render(&mut app, 100, 30);
+    insta::assert_snapshot!(terminal.backend());
+    assert!(frame_contains(&terminal, "No changes (2"), "an empty list of an unchanged section says nothing changed");
+    assert!(!frame_contains(&terminal, "Filtered out"));
+}
+
+#[test]
+fn a_filter_that_hides_changes_still_says_filtered_out() {
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    app.set_filter(crate::state::DiffFilter::Renamed);
+    let terminal = render(&mut app, 100, 30);
+    assert!(frame_contains(&terminal, "Filtered out"));
+}
+
+#[test]
+fn snapshot_search_without_results_in_diff_mode_100x30() {
+    let mut app = diff_app_from(BASE_LP, BASE_LP);
+    press(&mut app, "/c1");
+    let terminal = render(&mut app, 100, 30);
+    insta::assert_snapshot!(terminal.backend());
+    assert!(frame_contains(&terminal, "No changed entry matches"));
+}
+
+const BASE_MPS: &str = "NAME T\nROWS\n N OBJ\n G C1\nCOLUMNS\n    X  OBJ  2  C1  1\n    Y  OBJ  3  C1  1\nRHS\n    RHS  C1  2\nBOUNDS\n UP BND X 10\n UP BND Y 10\nENDATA\n";
+
+#[test]
+fn snapshot_raw_view_of_an_mps_entry_80x24() {
+    let mut app = diff_app_from_format(BASE_MPS, &BASE_MPS.replace("C1  2", "C1  3"), true);
+    app.set_section(Section::Constraints);
+    press(&mut app, "r");
+    let terminal = render(&mut app, 80, 24);
+    insta::assert_snapshot!(terminal.backend());
+    assert!(frame_contains(&terminal, "LP files only"), "an MPS side is not reported as absent");
+    assert!(!frame_contains(&terminal, "Not present"));
+}
+
+// The help text lists the source editor's keys only when it is built in, so
+// its snapshots are taken without the feature.
+#[cfg(not(feature = "editor"))]
+#[test]
+fn snapshot_diff_help_100x50() {
+    let mut app = diff_app();
+    app.show_help = true;
+    insta::assert_snapshot!(render(&mut app, 100, 50).backend());
+}
+
+#[cfg(not(feature = "editor"))]
+#[test]
+fn snapshot_diff_help_scrolled_to_view_and_analyses_80x24() {
+    let mut app = diff_app();
+    app.show_help = true;
+    app.help_scroll = 19;
+    insta::assert_snapshot!(render(&mut app, 80, 24).backend());
+}
+
+#[cfg(not(feature = "editor"))]
+#[test]
+fn snapshot_inspect_help_narrow_62x40() {
+    let mut app = inspect_app();
+    app.show_help = true;
+    insta::assert_snapshot!(render(&mut app, 62, 40).backend());
+}
+
+#[test]
+fn snapshot_minimum_terminal_60x15() {
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    insta::assert_snapshot!(render(&mut app, 60, 15).backend());
+}
+
+/// The MIP probe's heuristic reading, with a verdict far longer than a line:
+/// it must wrap with a hanging indent instead of running off the pane.
+fn probe_app(verdict: &str) -> App {
+    let mut app = inspect_app_from(
+        "Minimize\n obj: 100 y1 + 100 y2 + x1 + x2\nSubject To\n demand: x1 + x2 >= 50\n link1: x1 - 1000 y1 <= 0\n link2: x2 - 1000 y2 <= 0\nBinary\n y1 y2\nEnd\n",
+    );
+    let solver = lp_highs::protocol::SolverId { name: "HiGHS".to_owned(), version: "test".to_owned(), helper: "test".to_owned() };
+    let mut outcome = lp_highs::probe::probe_problem(
+        &app.problem1,
+        &lp_highs::probe::ProbeParams::default(),
+        solver,
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .expect("the fixture probes");
+    // Wall-clock times and the version cannot be snapshotted.
+    outcome.timings = lp_highs::protocol::ProbeTimings::default();
+    outcome.verdicts = vec![lp_highs::protocol::ProbeVerdict {
+        code: lp_highs::protocol::VerdictCode::WeakBound,
+        certainty: lp_highs::protocol::Certainty::Heuristic,
+        message: verdict.to_owned(),
+    }];
+    app.analysis = crate::state::AnalysisState::Done {
+        label: "MIP probe",
+        pane: crate::state::ScrollPane { lines: crate::widgets::probe::build_lines(&outcome), scroll: 0, export: None },
+    };
+    app
+}
+
+const LONG_VERDICT: &str = "check each M against the largest value its variable can really take: the relaxation bound is far below the incumbent, which is what a loose big-M link between an indicator and a continuous variable looks like";
+
+#[test]
+fn snapshot_probe_long_verdict_wraps_narrow_80x30() {
+    let mut app = probe_app(LONG_VERDICT);
+    insta::assert_snapshot!(render(&mut app, 80, 30).backend());
+}
+
+#[test]
+fn snapshot_probe_long_verdict_wraps_wide_160x30() {
+    let mut app = probe_app(LONG_VERDICT);
+    insta::assert_snapshot!(render(&mut app, 160, 30).backend());
+}
+
+/// A solve result over variables `x`, `y`, `z` and rows `r1`, `r2` (one
+/// dropped from the second result), with the given values and reduced costs.
+fn solve_result(values: [f64; 3], reduced_costs: [f64; 3], rows: &[&str]) -> crate::solver::SolveResult {
+    let named = |data: [f64; 3]| ["x", "y", "z"].iter().zip(data).map(|(name, value)| ((*name).to_owned(), value)).collect::<Vec<_>>();
+    crate::solver::SolveResult {
+        status: "Optimal".to_owned(),
+        objective_value: Some(values.iter().sum()),
+        variables: named(values),
+        reduced_costs: named(reduced_costs),
+        shadow_prices: rows.iter().map(|name| ((*name).to_owned(), 1.0)).collect(),
+        row_values: rows.iter().map(|name| ((*name).to_owned(), 2.0)).collect(),
+        build_time: std::time::Duration::ZERO,
+        solve_time: std::time::Duration::ZERO,
+        extract_time: std::time::Duration::ZERO,
+        solver_log: String::new(),
+        skipped_sos: 0,
+    }
+}
+
+/// An app showing a solve comparison on `tab`: `x` moves in value, `y` only in
+/// reduced cost (so the Variables tab must not flag it), and row `r2` is gone.
+pub(crate) fn solve_comparison_app(tab: crate::state::SolveTab) -> App {
+    let mut app = inspect_app();
+    let r1 = solve_result([1.0, 2.0, 3.0], [0.0, 0.0, 0.0], &["r1", "r2"]);
+    let r2 = solve_result([4.0, 2.0, 3.0], [0.0, 5.0, 0.0], &["r1"]);
+    let diff = crate::solver::diff_results("a.lp".to_owned(), "b.lp".to_owned(), r1, r2, 1e-4);
+    app.solver.state = crate::state::SolveState::DoneBoth(Box::new(diff));
+    app.solver.view.tab = tab;
+    app.rebuild_solve_cache();
+    app
+}
+
+#[test]
+fn snapshot_solve_comparison_summary_100x30() {
+    let mut app = solve_comparison_app(crate::state::SolveTab::Summary);
+    insta::assert_snapshot!(render(&mut app, 100, 30).backend());
+}
+
+#[test]
+fn snapshot_solve_comparison_variables_ignores_a_reduced_cost_only_change_100x30() {
+    let mut app = solve_comparison_app(crate::state::SolveTab::Variables);
+    insta::assert_snapshot!(render(&mut app, 100, 30).backend());
+}
+
+#[test]
+fn the_search_preview_does_not_advertise_the_raw_view_key() {
+    let count = |terminal: &Terminal<TestBackend>| {
+        let text: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        text.matches("r:raw").count()
+    };
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    assert_eq!(count(&render(&mut app, 100, 30)), 2, "the main panel's title and the status bar advertise it");
+
+    press(&mut app, "/c1");
+    let terminal = render(&mut app, 100, 30);
+    // The main panel's title still shows around the pop-up; the preview's must not add a second.
+    assert_eq!(count(&terminal), 1, "in the pop-up `r` types into the query");
+    assert!(!frame_contains(&terminal, "(0)"), "the raw fuzzy score is not shown");
+}
+
+#[test]
+fn the_raw_view_colours_the_words_that_changed() {
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    press(&mut app, "r");
+    let terminal = render(&mut app, 100, 24);
+    let buffer = terminal.backend().buffer();
+    let theme = crate::theme::theme();
+    // c1: `x + y >= 2` becomes `x + y >= 3`. The first row of the raw text is the
+    // one holding both versions (`c1:` twice, once per column).
+    let row = (0..buffer.area.height)
+        .find(|&y| (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect::<String>().matches("c1:").count() == 2)
+        .expect("both columns show c1");
+    let cells: Vec<_> = (0..buffer.area.width).map(|x| &buffer[(x, row)]).collect();
+    let digit_after_operator = |from: usize, to: usize| {
+        let at = (from..to).find(|&x| cells[x].symbol() == ">" && cells[x + 1].symbol() == "=").expect("the operator is drawn") + 3;
+        cells[at]
+    };
+    // The last two verticals on the row are the columns' divider and the panel's right border.
+    let verticals: Vec<usize> = (0..cells.len()).filter(|&x| cells[x].symbol() == "\u{2502}").collect();
+    let split = verticals[verticals.len() - 2];
+    let old = digit_after_operator(0, split);
+    assert_eq!((old.symbol(), old.fg), ("2", theme.removed), "the old value is in the removal colour");
+    let new = digit_after_operator(split, cells.len() - 2);
+    assert_eq!((new.symbol(), new.fg), ("3", theme.added), "the new value is in the addition colour");
+    // The first `c` right of the sidebar is the left column's `c1:`.
+    let name = cells[verticals[1]..].iter().find(|cell| cell.symbol() == "c").expect("the entry name is drawn");
+    assert_eq!(name.fg, theme.text, "unchanged words stay plain");
 }

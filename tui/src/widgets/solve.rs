@@ -41,11 +41,13 @@ pub fn draw_solve_overlay(frame: &mut Frame, area: Rect, app: &mut App) {
             draw_running_both(frame, area, sides, started.elapsed(), app.solver.confirm_quit);
         }
         SolveState::Done(result) => {
+            app.layout.solve_tabs = (area.y.saturating_add(1), tab_bounds(area.x.saturating_add(1)));
             let scroll = draw_done(frame, area, result, &app.solver.view, &app.solver.render_cache, &app.solver.diagnosis);
             let tab = app.solver.view.tab.index();
             app.solver.view.scroll[tab] = scroll;
         }
         SolveState::DoneBoth(diff) => {
+            app.layout.solve_tabs = (area.y.saturating_add(1), tab_bounds(area.x.saturating_add(1)));
             let scroll = draw_done_both(frame, area, diff, &app.solver.view, &app.solver.render_cache, &app.solver.diagnosis);
             let tab = app.solver.view.tab.index();
             app.solver.view.scroll[tab] = scroll;
@@ -202,19 +204,37 @@ fn draw_done(
     scroll
 }
 
+/// Per-tab `(start_x, end_x)` columns of [`build_tab_bar`] when the results
+/// panel's inner area starts at `inner_x`, for mouse hit-testing.
+pub fn tab_bounds(inner_x: u16) -> [(u16, u16); 5] {
+    let mut bounds = [(0, 0); 5];
+    // A leading space, then `1 Summary`, ` │ `, ...
+    let mut x = inner_x.saturating_add(1);
+    for (i, tab) in SolveTab::ALL.iter().enumerate() {
+        #[expect(clippy::cast_possible_truncation)] // labels are a few characters
+        let width = (2 + tab.label().chars().count()) as u16;
+        bounds[i] = (x, x.saturating_add(width));
+        x = x.saturating_add(width + 3);
+    }
+    bounds
+}
+
 /// Build the tab bar line with the active tab highlighted.
 fn build_tab_bar(active: SolveTab) -> Line<'static> {
     let t = theme();
-    let mut spans = vec![Span::raw("  ")];
+    let mut spans = vec![Span::raw(" ")];
+    // The same look as the main tab bar: a digit, the name, a divider.
     for (i, tab) in SolveTab::ALL.iter().enumerate() {
         if i > 0 {
-            spans.push(Span::styled("  ", Style::default().fg(t.muted)));
+            spans.push(Span::styled(" \u{2502} ", Style::default().fg(t.border)));
         }
-        let label = format!("[{}] {}", i + 1, tab.label());
         if *tab == active {
-            spans.push(Span::styled(label, Style::default().fg(t.accent).add_modifier(Modifier::BOLD | Modifier::UNDERLINED)));
+            let style = Style::default().fg(t.accent).add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+            spans.push(Span::styled(format!("{} ", i + 1), style));
+            spans.push(Span::styled(tab.label(), style));
         } else {
-            spans.push(Span::styled(label, Style::default().fg(t.muted)));
+            spans.push(Span::styled(format!("{} ", i + 1), Style::default().fg(t.muted)));
+            spans.push(Span::styled(tab.label(), Style::default().fg(t.muted)));
         }
     }
     Line::from(spans)
@@ -691,8 +711,8 @@ fn draw_running_both(frame: &mut Frame, area: Rect, sides: [(&str, bool); 2], el
         running_footer(confirm_quit),
     ];
 
-    let block = panel_block(Style::default().fg(t.secondary_accent).add_modifier(Modifier::BOLD))
-        .title(Span::styled(" Solver ", Style::default().fg(t.secondary_accent).add_modifier(Modifier::BOLD)));
+    let block = panel_block(Style::default().fg(t.accent).add_modifier(Modifier::BOLD))
+        .title(Span::styled(" Solver ", Style::default().fg(t.accent).add_modifier(Modifier::BOLD)));
 
     let paragraph = Paragraph::new(lines).block(block);
     frame.render_widget(Clear, popup);
@@ -728,8 +748,8 @@ fn draw_done_both(
         lines = rebuilt;
     }
 
-    let block = panel_block(Style::default().fg(t.secondary_accent).add_modifier(Modifier::BOLD))
-        .title(Span::styled(" Solve Comparison ", Style::default().fg(t.secondary_accent).add_modifier(Modifier::BOLD)));
+    let block = panel_block(Style::default().fg(t.accent).add_modifier(Modifier::BOLD))
+        .title(Span::styled(" Solve Comparison ", Style::default().fg(t.accent).add_modifier(Modifier::BOLD)));
 
     // Windowed by hand: `Paragraph::scroll` takes a `u16`, which strands rows past 65,535.
     let inner = block.inner(popup);
@@ -1066,17 +1086,18 @@ fn diff_counts_summary_label(counts: &DiffCounts) -> String {
     if parts.is_empty() { "no differences".to_owned() } else { parts.join(", ") }
 }
 
-/// Format cached diff counts as description parts for the summary tab.
-fn diff_counts_description_parts(counts: &DiffCounts, entity: &str) -> Vec<String> {
+/// Format cached diff counts as description parts for the summary tab:
+/// `3 variables changed`, `1 constraint removed`.
+fn diff_counts_description_parts(counts: &DiffCounts, singular: &str, plural: &str) -> Vec<String> {
     let mut parts = Vec::new();
     if counts.modified > 0 {
-        parts.push(format!("{} {entity} changed", counts.modified));
+        parts.push(format!("{} changed", crate::format::plural(counts.modified, singular, plural)));
     }
     if counts.added > 0 {
-        parts.push(format!("{} {entity} added", counts.added));
+        parts.push(format!("{} added", crate::format::plural(counts.added, singular, plural)));
     }
     if counts.removed > 0 {
-        parts.push(format!("{} {entity} removed", counts.removed));
+        parts.push(format!("{} removed", crate::format::plural(counts.removed, singular, plural)));
     }
     parts
 }
@@ -1220,15 +1241,21 @@ fn build_diff_summary_tab(lines: &mut Vec<Line<'static>>, diff: &SolveDiffResult
     // Summary of differences.
     lines.push(Line::from(""));
 
-    let mut parts = diff_counts_description_parts(&diff.variable_counts, "variables");
-    parts.extend(diff_counts_description_parts(&diff.constraint_counts, "constraints"));
+    let mut parts = diff_counts_description_parts(&diff.variable_counts, "variable", "variables");
+    parts.extend(diff_counts_description_parts(&diff.constraint_counts, "constraint", "constraints"));
 
+    // One difference per line, so a long list is never clipped at the edge.
     let label_w = 18;
-    let summary = if parts.is_empty() { "No differences".to_owned() } else { parts.join(", ") };
-    lines.push(Line::from(vec![
-        Span::styled(format!("  {:<label_w$}", "Differences:"), Style::default().fg(t.muted)),
-        Span::styled(summary, Style::default().fg(t.modified)),
-    ]));
+    if parts.is_empty() {
+        parts.push("No differences".to_owned());
+    }
+    for (index, part) in parts.into_iter().enumerate() {
+        let label = if index == 0 { "Differences:" } else { "" };
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {label:<label_w$}"), Style::default().fg(t.muted)),
+            Span::styled(part, Style::default().fg(t.modified)),
+        ]));
+    }
 }
 
 /// Render the diff-only toggle label with threshold for tabs with filtering.

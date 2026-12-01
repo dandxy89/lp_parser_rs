@@ -667,6 +667,29 @@ mod tests {
         }
     }
 
+    /// Body text and `muted` carry what people read (titles, positions, hints,
+    /// line numbers), so each built-in with fixed colours keeps both at AA on
+    /// the grounds it is meant for. `faint` is exempt: it is for rules only.
+    #[test]
+    fn text_and_muted_meet_wcag_aa_on_their_grounds() {
+        let black = rgb(0x00_00_00);
+        let dark_page = rgb(0x1c_1c_1c);
+        let white = rgb(0xff_ff_ff);
+        for (name, theme) in BUILTIN_THEMES {
+            let grounds: &[Color] = match name {
+                "light" | "flat-light" => &[white],
+                _ => &[black, dark_page],
+            };
+            for ground in grounds {
+                for (token, colour) in [("text", theme.text), ("muted", theme.muted)] {
+                    // Reset and named colours have no fixed value to measure.
+                    let Some(ratio) = contrast(colour, *ground) else { continue };
+                    assert!(ratio >= 4.5, "{name}: {token} on {ground:?} is {ratio:.2}:1");
+                }
+            }
+        }
+    }
+
     /// The flat palettes assume a plain page behind them; their hues must clear AA on it.
     #[test]
     fn flat_hues_are_readable_on_their_page() {

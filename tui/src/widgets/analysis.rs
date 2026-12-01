@@ -60,13 +60,15 @@ pub fn draw_analysis(frame: &mut ratatui::Frame, area: Rect, app: &mut crate::ap
             )
         }
         AnalysisState::Done { label, pane } => {
-            let popup = crate::widgets::report_rect(area, pane.lines.len());
+            // Wrapped to the pane, so a long reading is not clipped at its edge.
+            let wrapped = crate::widgets::wrap_lines(&pane.lines, usize::from(area.width.saturating_sub(2)));
+            let popup = crate::widgets::report_rect(area, wrapped.len());
             let inner_height = popup.height.saturating_sub(2) as usize;
-            let max_scroll = pane.lines.len().saturating_sub(inner_height);
+            let max_scroll = wrapped.len().saturating_sub(inner_height);
             pane.scroll = pane.scroll.min(max_scroll);
             let hints = if max_scroll > 0 { "j/k:scroll  w:write  Esc:close" } else { "w:write  Esc:close" };
-            // Borrowed, not cloned: `draw_scroll_pane` copies only the rows in view.
-            (popup, Cow::Borrowed(pane.lines.as_slice()), crate::widgets::title_with_hints(label, hints, border_style), pane.scroll)
+            // Borrowed unless something wrapped: `draw_scroll_pane` copies only the rows in view.
+            (popup, wrapped, crate::widgets::title_with_hints(label, hints, border_style), pane.scroll)
         }
     };
 

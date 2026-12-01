@@ -4,7 +4,7 @@
 //! - Top bar: search input with mode indicator and match count
 //! - Left pane: ranked results list with match highlighting and diff badges
 //! - Right pane: detail preview of the currently highlighted result
-//! - Bottom bar: hint line showing mode prefixes and Esc to cancel
+//! - Bottom bar: hint line showing the mode prefixes
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -45,16 +45,7 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
     let mode_label = mode.label();
     let match_count = app.search_popup.results.len();
 
-    // Vertical layout: top input (3 rows with border), optional regex error row,
-    // main content, bottom hints (3 rows with border).
-    let error_rows = u16::from(app.search_popup.regex_error.is_some());
-    let v_chunks = Layout::vertical([
-        Constraint::Length(3),          // search input bar
-        Constraint::Length(error_rows), // regex error line (collapsed when absent)
-        Constraint::Min(1),             // main content area
-        Constraint::Length(3),          // hint bar
-    ])
-    .split(popup);
+    let (v_chunks, h_chunks) = popup_layout(popup, app.search_popup.regex_error.is_some());
 
     // Top bar: search input
     draw_search_input(frame, v_chunks[0], &app.search_popup.query, mode_label, match_count);
@@ -68,13 +59,9 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(error_line), v_chunks[1]);
     }
 
-    // Main area: horizontal split into results list + detail preview
-    let h_chunks = Layout::horizontal([
-        Constraint::Percentage(40), // results list
-        Constraint::Percentage(60), // detail preview
-    ])
-    .split(v_chunks[2]);
-
+    // Fuzzy results carry no matched characters; the rows in view find theirs.
+    let fuzzy_query =
+        (mode == search::SearchMode::Fuzzy && !app.search_popup.query.value().is_empty()).then(|| app.search_popup.query.value());
     draw_results_list(
         frame,
         h_chunks[0],
@@ -82,11 +69,38 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
         &app.search_name_buffer,
         app.mode.shows_diff_badges(),
         app.search_popup.selected,
+        fuzzy_query,
     );
     draw_detail_preview(frame, h_chunks[1], app);
 
     // Bottom bar: hints
     draw_hints(frame, v_chunks[3]);
+}
+
+/// The pop-up's regions: `[input, regex error, main, hints]` stacked, and the
+/// main area split into `[results list, detail preview]`.
+fn popup_layout(popup: Rect, has_error: bool) -> (std::rc::Rc<[Rect]>, std::rc::Rc<[Rect]>) {
+    // Top input (3 rows with border), optional regex error row, main content,
+    // bottom hints (3 rows with border).
+    let v_chunks = Layout::vertical([
+        Constraint::Length(3),                    // search input bar
+        Constraint::Length(u16::from(has_error)), // regex error line (collapsed when absent)
+        Constraint::Min(1),                       // main content area
+        Constraint::Length(3),                    // hint bar
+    ])
+    .split(popup);
+    let h_chunks = Layout::horizontal([
+        Constraint::Percentage(40), // results list
+        Constraint::Percentage(60), // detail preview
+    ])
+    .split(v_chunks[2]);
+    (v_chunks, h_chunks)
+}
+
+/// The rows of the results list inside its border, for mouse hit-testing.
+pub fn result_rows(screen: Rect, has_error: bool) -> Rect {
+    let (_, h_chunks) = popup_layout(centred_rect(screen), has_error);
+    panel_block(Style::default()).inner(h_chunks[0])
 }
 
 /// Draw the search input bar at the top of the pop-up: an editable query on
@@ -117,8 +131,14 @@ fn draw_search_input(frame: &mut Frame, area: Rect, query: &tui_input::Input, mo
 /// `[+]/[-]/[~]` diff prefix and its colour (mirroring the sidebar): diff mode
 /// passes `true`; inspect mode passes `false` so results render as plain,
 /// neutrally-coloured names with only the section tag.
-pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badges: bool) -> Vec<Line<'static>> {
+///
+/// `fuzzy_query` is the fuzzy query the results answer, if any: their matched
+/// characters are not stored (a million results would cost a `Vec` each), so
+/// the rows in view work them out here.
+pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badges: bool, fuzzy_query: Option<&str>) -> Vec<Line<'static>> {
     let t = theme();
+    let config = frizbee::Config::default();
+    let mut matcher = fuzzy_query.map(|query| frizbee::Matcher::new(query, &config));
     results
         .iter()
         .map(|r| {
@@ -127,17 +147,29 @@ pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badge
 
             debug_assert!(r.haystack_index < names.len(), "haystack_index {} out of bounds (len {})", r.haystack_index, names.len());
             let name = &names[r.haystack_index];
-            let name_spans = build_highlighted_name_owned(name, &r.match_indices, style);
+            let worked_out: Vec<usize>;
+            let indices = match (&mut matcher, r.match_indices.is_empty()) {
+                (Some(matcher), true) => {
+                    // frizbee returns indices in reverse order; sort ascending for highlighting.
+                    let mut found: Vec<usize> = matcher
+                        .match_list_indices(std::slice::from_ref(name))
+                        .into_iter()
+                        .flat_map(|m| m.indices)
+                        .map(|i| i as usize)
+                        .collect();
+                    found.sort_unstable();
+                    worked_out = found;
+                    &worked_out
+                }
+                _ => &r.match_indices,
+            };
+            let name_spans = build_highlighted_name_owned(name, indices, style);
 
             let mut spans = vec![Span::styled(format!("{tag} "), Style::default().fg(t.muted))];
             if show_badges {
                 spans.push(Span::styled(format!("{} ", kind_prefix(r.kind)), style));
             }
             spans.extend(name_spans);
-
-            if r.score > 0 {
-                spans.push(Span::styled(format!(" ({})", r.score), Style::default().fg(t.muted)));
-            }
 
             Line::from(spans)
         })
@@ -149,12 +181,20 @@ pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badge
 /// Only the rows in view are styled and handed to the `List`: the window is the
 /// one a fresh `ListState` would scroll to (the selection on the last row once
 /// it is past the first screenful).
-fn draw_results_list(frame: &mut Frame, area: Rect, results: &[SearchResult], names: &[String], show_badges: bool, selected: usize) {
+fn draw_results_list(
+    frame: &mut Frame,
+    area: Rect,
+    results: &[SearchResult],
+    names: &[String],
+    show_badges: bool,
+    selected: usize,
+    fuzzy_query: Option<&str>,
+) {
     let t = theme();
     let result_count = results.len();
     let visible = area.height.saturating_sub(2) as usize;
     let offset = selected.saturating_sub(visible.saturating_sub(1)).min(result_count);
-    let window = build_result_lines(&results[offset..(offset + visible).min(result_count)], names, show_badges);
+    let window = build_result_lines(&results[offset..(offset + visible).min(result_count)], names, show_badges, fuzzy_query);
     let items: Vec<ListItem> = window.into_iter().enumerate().map(|(i, line)| ListItem::new(line).style(zebra_style(offset + i))).collect();
 
     let block = panel_block(Style::default().fg(t.border)).title(" Results ");
@@ -215,13 +255,32 @@ fn build_highlighted_name_owned(name: &str, match_indices: &[usize], base_style:
     spans
 }
 
+/// What to say when a query finds nothing. In diff mode only changed entries
+/// are searched, so "No results" would read as "that entry does not exist".
+fn no_results_message(app: &App) -> String {
+    if app.mode != crate::state::AppMode::Diff || app.search_popup.query.value().is_empty() {
+        return "No results".to_owned();
+    }
+    let unchanged =
+        app.report.variables.counts.unchanged + app.report.constraints.counts.unchanged + app.report.objectives.counts.unchanged;
+    match unchanged {
+        0 => "No results".to_owned(),
+        1 => "No changed entry matches; 1 unchanged entry is not listed".to_owned(),
+        n => format!("No changed entry matches; {n} unchanged entries are not listed"),
+    }
+}
+
 /// Draw the detail preview on the right side of the pop-up.
 fn draw_detail_preview(frame: &mut Frame, area: Rect, app: &App) {
+    detail::without_raw_hint(|| draw_detail_preview_inner(frame, area, app));
+}
+
+fn draw_detail_preview_inner(frame: &mut Frame, area: Rect, app: &App) {
     let t = theme();
     let border_style = Style::default().fg(t.muted);
 
     if app.search_popup.results.is_empty() {
-        sidebar::draw_empty_detail(frame, area, "No results", border_style);
+        sidebar::draw_empty_detail(frame, area, &no_results_message(app), border_style);
         return;
     }
 
@@ -236,7 +295,8 @@ fn draw_detail_preview(frame: &mut Frame, area: Rect, app: &App) {
         Section::Variables => {
             if let Some(entry) = app.report.variables.entries.get(result.entry_index) {
                 if inspect {
-                    detail::render_inspect_variable(frame, area, entry, border_style, scroll);
+                    let usage = app.variable_usage.as_ref().map(|usage| usage.of(&app.report, &entry.name));
+                    detail::render_inspect_variable(frame, area, entry, usage.as_ref(), border_style, scroll);
                 } else {
                     detail::render_variable_detail(frame, area, entry, border_style, scroll);
                 }
@@ -289,15 +349,9 @@ fn draw_hints(frame: &mut Frame, area: Rect) {
     // The mode prefixes are typed, not pressed, but render the same way — and
     // `r:regex` spells the very prefix to type.
     let mut spans = vec![Span::raw(" ")];
-    spans.extend(crate::widgets::key_hint_spans(&[
-        "r:regex",
-        "s:substring",
-        "c:content",
-        "(none):fuzzy",
-        "\u{2191}/\u{2193}:navigate",
-        "Enter:select",
-        "Esc:cancel",
-    ]));
+    // Only the prefixes: moving, selecting and cancelling are in the status
+    // bar underneath, and a second copy clipped on a narrower pop-up.
+    spans.extend(crate::widgets::key_hint_spans(&["r:regex", "s:substring", "c:content", "(none):fuzzy"]));
     let hints = Line::from(spans);
 
     let block = panel_block(Style::default().fg(t.muted));
@@ -328,7 +382,7 @@ mod tests {
 
         let names: Vec<String> = (0..100).map(|i| format!("result{i}")).collect();
         let results: Vec<SearchResult> = (0..100).map(|i| result(i, DiffKind::Added)).collect();
-        let lines = build_result_lines(&results, &names, true);
+        let lines = build_result_lines(&results, &names, true, None);
         let area = Rect::new(0, 0, 30, 12);
         let draw = |f: &dyn Fn(&mut Frame)| {
             let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal must build");
@@ -336,7 +390,7 @@ mod tests {
             terminal.backend().buffer().clone()
         };
         for selected in [0, 1, 9, 10, 11, 57, 99] {
-            let windowed = draw(&|frame| draw_results_list(frame, area, &results, &names, true, selected));
+            let windowed = draw(&|frame| draw_results_list(frame, area, &results, &names, true, selected, None));
             let full = draw(&|frame| {
                 let items: Vec<ListItem> =
                     lines.iter().enumerate().map(|(i, line)| ListItem::new(line.clone()).style(zebra_style(i))).collect();
@@ -353,7 +407,7 @@ mod tests {
     }
 
     fn result(name_index: usize, kind: DiffKind) -> SearchResult {
-        SearchResult { section: Section::Variables, entry_index: 0, score: 0, match_indices: Vec::new(), haystack_index: name_index, kind }
+        SearchResult { section: Section::Variables, entry_index: 0, match_indices: Vec::new(), haystack_index: name_index, kind }
     }
 
     /// Concatenate a rendered line's span contents into one string.
@@ -386,6 +440,19 @@ mod tests {
     }
 
     #[test]
+    fn rows_in_view_work_out_their_own_fuzzy_highlights() {
+        let names = vec!["cap_plant".to_owned()];
+        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true, Some("pl"));
+        let marked: Vec<String> = lines[0]
+            .spans
+            .iter()
+            .filter(|span| span.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|span| span.content.to_string())
+            .collect();
+        assert_eq!(marked, ["pl"], "the matched characters are underlined: {lines:?}");
+    }
+
+    #[test]
     fn test_out_of_range_match_indices_are_ignored() {
         let spans = build_highlighted_name_owned("ab", &[1, 5], Style::default());
         assert_eq!(highlighted(&spans), ["b"]);
@@ -394,7 +461,7 @@ mod tests {
     #[test]
     fn test_diff_mode_result_lines_carry_kind_badges() {
         let names = vec!["x1".to_owned()];
-        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true);
+        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true, None);
         assert_eq!(lines.len(), 1);
         let text = line_text(&lines[0]);
         assert!(text.contains("[+]"), "diff mode must show the kind badge, got {text:?}");
@@ -406,7 +473,7 @@ mod tests {
         let names = vec!["x1".to_owned()];
         // Inspect entries are internally Added (diffed against an empty base);
         // the rendered line must still be badge-free.
-        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, false);
+        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, false, None);
         assert_eq!(lines.len(), 1);
         let text = line_text(&lines[0]);
         assert!(!text.contains("[+]"), "inspect mode must not show a diff badge, got {text:?}");

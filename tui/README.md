@@ -66,7 +66,7 @@ Exit codes: `0` on success, `1` for a runtime error (missing file, bad option va
 Given one file, the same five sections describe that model rather than a comparison:
 
 - Summary: file path, problem name, sense, per-section counts, and the structural analysis (dimensions, variable/constraint types, coefficient scaling, issues).
-- Variables, Constraints, Objectives: every entry in the model, listed plainly (no diff badges). The detail panel shows the full entry: coefficients with names, operator and RHS, bounds and variable type, or SOS weights.
+- Variables, Constraints, Objectives: every entry in the model, listed plainly (no diff badges). The detail panel shows the full entry: coefficients with names, operator and RHS, bounds and variable type, or SOS weights. A variable's detail also lists its objective coefficients and the constraints it appears in (the first 100 by name, then a count).
 - Numerics: the numerical conditioning view.
 
 Search (`/`), the command palette (`Ctrl+p`), the HiGHS solver (`S`, which solves the model directly with no file picker), the analyses (`E`, `P`, `D`, `B`, `U`, `I`, `R`), CSV export (`w`) and `--watch` all work. Diff-only actions do nothing but show a status-bar hint: the kind filters (`a`/`+`/`-`/`m`/`=`), ignore-order (`o`), sort cycling (`s`), tolerance cycling (`t`/`T`), the raw side-by-side view (`r`) and the per-file yanks (`yo`/`yn`). The help pop-up and the palette leave them out.
@@ -147,18 +147,18 @@ In diff mode, press `w` to export the diff as `lp_diff_report_<timestamp>.csv` i
 | `G` / `End`  | Jump to bottom            |
 | `Ctrl+d`     | Half page down            |
 | `Ctrl+u`     | Half page up              |
-| `Ctrl+f`     | Full page down            |
-| `Ctrl+b`     | Full page up              |
+| `Ctrl+f` / `PgDn` | Full page down       |
+| `Ctrl+b` / `PgUp` | Full page up         |
 | `Ctrl+o`     | Jump back (jumplist)      |
 | `Ctrl+i`     | Jump forward (jumplist)   |
 | `Tab` / `Shift+Tab` | Switch between the list and the detail panel |
 | `Enter`      | Go to detail panel        |
-| `h` / `l`    | Move to sidebar / detail  |
+| `h` / `l` or `←` / `→` | Move to sidebar / detail |
 | `1`–`5`      | Jump to section by number |
 | `[` / `]`    | Previous / next section   |
 | `<` / `>`    | Narrow / widen the sidebar |
 | `M`          | Toggle mouse capture (off: select text with the terminal) |
-| `Esc`        | Back / clear search       |
+| `Esc`        | Back to the list; in the list, clear an active filter |
 | `Ctrl+p`     | Command palette: fuzzy-find any action |
 | `Ctrl+z`     | Suspend to the shell (Unix) |
 
@@ -258,7 +258,7 @@ Over SSH or inside tmux (`SSH_TTY` or `TMUX` set), yanks go through the terminal
 | `q`       | Quit                                                       |
 | `Ctrl+C`  | Force quit                                                 |
 
-Mouse: the scroll wheel navigates lists and a click selects an entry. To select text, hold Shift while dragging (Option in macOS terminals), or press `M` to release the mouse.
+Mouse: the scroll wheel navigates lists and a click selects an entry. In the search pop-up and the command palette the wheel moves the highlight and a click highlights a row (a second click runs it); on the solve results a click on a tab switches to it. To select text, hold Shift while dragging (Option in macOS terminals), or press `M` to release the mouse.
 
 ## HiGHS Solver
 
@@ -497,6 +497,10 @@ Built with `cargo install --locked --path tui --features editor`, `v` opens the 
 | Language (LP) | `gd` definition, `gr` references list, `K` hover, `]d` `[d` next / previous diagnostic |
 | Insert | text, `Enter` (keeps indent), `Backspace`, `Delete`, arrows, `Tab`, `Ctrl-n` completion, `Esc` |
 | Command | `:w`, `:q`, `:q!`, `:wq`, `:x`, `:format`, `:rename NAME` (variable or constraint under the cursor), `:actions` |
+
+The source is coloured by a lexical reading: section words, numbers, row labels and `\` comments.
+
+An LP file over 8 MB opens as plain text: the syntax tree and the language features (diagnostics, `gd`, `gr`, `K`, `:format`, `:rename`, `:actions`) are off, and the status line says so. Opening and typing then cost the text alone (a 15 MB model opens in about 2 ms instead of 0.6 s, and a keystroke costs well under a millisecond), so a generated model can still take a quick correction. `:w` reloads the parsed views on the background worker.
 
 Not supported: counts, text objects, visual mode, registers, dot-repeat, folds. Diagnostics (syntax errors at once; model analysis after a 300 ms pause) appear in the gutter as `E` / `W`. MPS files get a smaller set from a line-oriented index of ROWS, COLUMNS, RHS, RANGES and BOUNDS names: `gd`, `gr`, `K` and `:rename` work on rows and columns (free-format spacing is assumed, so a rename in a fixed-format file can shift columns), and the real parser's error, if any, shows as one diagnostic. `:format`, `:actions` and completion are LP only. Other files open as plain text.
 

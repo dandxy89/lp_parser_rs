@@ -185,6 +185,106 @@ fn bench_detail(c: &mut Criterion) {
     group.finish();
 }
 
+/// Searching, and opening a list, on a model of about a million entries
+/// (700,000 variables and 300,000 constraints).
+fn bench_search(c: &mut Criterion) {
+    use std::time::{Duration, Instant};
+
+    let mut app = inspect_app(&big_model(700_000, 300_000));
+    eprintln!("search bench haystack: {} entries", app.search_haystack.len());
+    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).expect("test terminal must build");
+
+    // The first time a section is shown: its list is built.
+    let mut group = c.benchmark_group("section");
+    group.sample_size(10);
+    group.bench_function("first_visit_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                app.set_section(Section::Summary);
+                app.invalidate_cache();
+                let start = Instant::now();
+                app.set_section(Section::Variables);
+                draw(&mut terminal, &mut app);
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    group.finish();
+
+    let mut group = c.benchmark_group("search");
+    group.sample_size(10);
+    app.search_popup.visible = true;
+    let set = |app: &mut App, query: &str| {
+        app.search_popup.query = tui_input::Input::new(query.to_owned());
+        app.recompute_search_popup();
+    };
+    // One more character on a query the previous keystroke already answered.
+    group.bench_function("fuzzy_keystroke_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                set(&mut app, "plant00");
+                let start = Instant::now();
+                set(&mut app, "plant000");
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    // A broad query: "plan" matches every constraint name, so there are 300,000 results.
+    group.bench_function("fuzzy_keystroke_broad_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                set(&mut app, "pla");
+                let start = Instant::now();
+                set(&mut app, "plan");
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    // The first `c:` query builds the content buffer for every entry.
+    group.bench_function("content_first_build_1m", |b| {
+        b.iter_custom(|iterations| {
+            let mut total = Duration::ZERO;
+            for _ in 0..iterations {
+                app.search_content_buffer = Vec::new();
+                let start = Instant::now();
+                set(&mut app, "c:zzz");
+                total += start.elapsed();
+            }
+            total
+        });
+    });
+    group.finish();
+}
+
+/// The raw view of a modified constraint whose text has `RAW_LINES` lines.
+fn bench_raw_view(c: &mut Criterion) {
+    const RAW_LINES: u32 = 25_000;
+    let model = |scale: u32| {
+        let mut text = String::from("Minimize\n obj: x0\nSubject To\n big:");
+        for i in 0..RAW_LINES {
+            write!(text, "\n  + {} x{i:06}", i % 97 * scale + 1).expect("writing to a String cannot fail");
+        }
+        text.push_str("\n  >= 1\nEnd\n");
+        text
+    };
+    let mut app = diff_app(&model(1), &model(2));
+    app.set_section(Section::Constraints);
+    app.detail_view = state::DetailView::Raw;
+    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).expect("test terminal must build");
+    draw(&mut terminal, &mut app);
+    let mut group = c.benchmark_group("raw_view");
+    group.bench_function("modified_25k_lines", |b| b.iter(|| draw(black_box(&mut terminal), black_box(&mut app))));
+    app.detail_scroll = 12_000;
+    group.bench_function("modified_25k_lines_scrolled", |b| b.iter(|| draw(black_box(&mut terminal), black_box(&mut app))));
+    group.finish();
+}
+
 /// A report pane of `TERMS` one-line rows.
 fn big_pane() -> state::ScrollPane {
     let lines = (0..TERMS).map(|i| ratatui::text::Line::from(format!("  row {i:06}  value {}", f64::from(i) * 0.5))).collect();
@@ -258,5 +358,112 @@ fn bench_sort(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_detail, bench_overlays, bench_sort);
+/// A model of about `vars` variables and `cons` constraints (200,000 and
+/// 100,000 make a file of about 20 MB), in the shape of a generated planning model.
+fn big_model(vars: u32, cons: u32) -> String {
+    let mut text = String::from("Minimize\n obj: ");
+    let stride = (vars / 2_000).max(1);
+    for i in (0..vars).step_by(stride as usize) {
+        let sep = if i == 0 { "" } else { " + " };
+        write!(text, "{sep}{} x_{i:07}", i % 13 + 1).expect("writing to a String cannot fail");
+    }
+    text.push_str("\nSubject To\n");
+    for c in 0..cons {
+        write!(text, " cap_region{:02}_plant{c:07}: ", c % 50).expect("writing to a String cannot fail");
+        for term in 0..8_u32 {
+            let sep = if term == 0 { "" } else { " + " };
+            let var = c.wrapping_mul(2_654_435_761).wrapping_add(term * 7_919) % vars;
+            write!(text, "{sep}{} x_{var:07}", (c + term) % 99 + 1).expect("writing to a String cannot fail");
+        }
+        writeln!(text, " <= {}", c % 1000 + 1).expect("writing to a String cannot fail");
+    }
+    text.push_str("Bounds\n");
+    for i in 0..vars {
+        writeln!(text, " 0 <= x_{i:07} <= {}", 100 + i % 7).expect("writing to a String cannot fail");
+    }
+    text.push_str("End\n");
+    text
+}
+
+/// Reloading a 20 MB model in inspect mode: the worker's share (parse, and any
+/// report it builds) against the share that blocks the UI thread.
+fn bench_reload(c: &mut Criterion) {
+    let text = big_model(200_000, 100_000);
+    let dir = std::env::temp_dir().join(format!("lp_diff_bench_reload_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir must be creatable");
+    let path = dir.join("model.lp");
+    std::fs::write(&path, &text).expect("bench model must be writable");
+
+    let mut group = c.benchmark_group("reload");
+    group.sample_size(10);
+    group.measurement_time(std::time::Duration::from_secs(15));
+    group.bench_function("inspect_20mb_worker", |b| {
+        b.iter(|| {
+            watch::reload_files(black_box(&path), black_box(&path), state::AppMode::Inspect, &DiffOptions::default())
+                .expect("the model reloads")
+        });
+    });
+    group.bench_function("inspect_20mb_ui_thread", |b| {
+        b.iter_batched(
+            || {
+                (
+                    inspect_app(&text),
+                    *watch::reload_files(&path, &path, state::AppMode::Inspect, &DiffOptions::default()).expect("the model reloads"),
+                )
+            },
+            |(mut app, reloaded)| app.install_reload(reloaded),
+            criterion::BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+    std::fs::remove_dir_all(&dir).expect("temp dir must be removable");
+}
+
+/// The source editor on a model over the plain-text limit: opening it, one
+/// keystroke, and a keystroke followed by waiting for the semantic pass to settle.
+#[cfg(feature = "editor")]
+fn bench_editor(c: &mut Criterion) {
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    // Under the semantic pass's 20 MiB limit (so the pass runs where it is allowed to)
+    // and over the plain-text limit (so the guard applies).
+    let text = big_model(150_000, 75_000);
+    eprintln!("editor bench model: {} bytes", text.len());
+    let path = std::path::Path::new("/nonexistent/big.lp");
+    let mut group = c.benchmark_group("editor");
+    group.sample_size(10);
+    group.measurement_time(std::time::Duration::from_secs(15));
+    group.bench_function("open_15mb", |b| b.iter_with_large_drop(|| editor::Editor::open(black_box(path), black_box(&text), true)));
+    let mut open = editor::Editor::open(path, &text, true);
+    // Typing one character: `i`, the character, `Esc`.
+    group.bench_function("keystroke_15mb", |b| {
+        b.iter(|| {
+            for code in [KeyCode::Char('i'), KeyCode::Char('x'), KeyCode::Esc] {
+                open.handle_key(KeyEvent::from(code), 40);
+            }
+        });
+    });
+    drop(open);
+    group.bench_function("keystroke_then_settle_15mb", |b| {
+        b.iter_batched_ref(
+            || editor::Editor::open(path, &text, true),
+            |editor| {
+                for code in [KeyCode::Char('i'), KeyCode::Char('x'), KeyCode::Esc] {
+                    editor.handle_key(KeyEvent::from(code), 40);
+                }
+                while editor.is_busy() {
+                    editor.tick();
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            },
+            criterion::BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+}
+
+#[cfg(feature = "editor")]
+criterion_group!(benches, bench_detail, bench_raw_view, bench_search, bench_overlays, bench_sort, bench_reload, bench_editor);
+#[cfg(not(feature = "editor"))]
+criterion_group!(benches, bench_detail, bench_raw_view, bench_search, bench_overlays, bench_sort, bench_reload);
 criterion_main!(benches);

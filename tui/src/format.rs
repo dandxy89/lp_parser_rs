@@ -6,6 +6,21 @@ use std::time::Duration;
 /// Significant figures [`fmt_num`] keeps.
 const SIGNIFICANT: i32 = 6;
 
+/// A percentage with two decimals, so densities read evenly down a column and
+/// the same on every screen; below a tenth of a percent it keeps two
+/// significant figures instead, so a sparse model is not shown as `0.00%`.
+pub fn fmt_percent(percent: f64) -> String {
+    debug_assert!(percent.is_finite(), "a density is a finite percentage");
+    if percent.abs() >= 0.1 || percent == 0.0 {
+        return format!("{percent:.2}%");
+    }
+    #[expect(clippy::cast_possible_truncation)] // log10 of a value in (0, 0.1) is a small negative integer
+    let exponent = percent.abs().log10().floor() as i32;
+    #[expect(clippy::cast_sign_loss)] // the exponent is at most -2, so the sum is positive
+    let decimals = (1 - exponent).clamp(0, 12) as usize;
+    format!("{percent:.decimals$}%")
+}
+
 /// Format a value for display: six significant figures in plain decimals
 /// between `1e-4` and `1e6`, scientific notation outside that range, with
 /// trailing zeros dropped (`2.5`, not `2.500000`), negative zero shown as `0`,
@@ -15,7 +30,8 @@ pub fn fmt_num(value: f64) -> String {
         return "NaN".to_owned();
     }
     if value.is_infinite() {
-        return if value > 0.0 { "\u{221e}".to_owned() } else { "-\u{221e}".to_owned() };
+        let infinity = crate::glyphs::infinity();
+        return if value > 0.0 { infinity.to_owned() } else { format!("-{infinity}") };
     }
     // Both zeros, and anything that rounds to one, print as a plain 0.
     if value == 0.0 {
@@ -84,6 +100,16 @@ mod tests {
         assert_eq!(fmt_num(1_234_567.0), "1.23457e6");
         assert_eq!(fmt_num(0.000_012_5), "1.25e-5");
         assert_eq!(fmt_num(-2.5e-9), "-2.5e-9");
+    }
+
+    #[test]
+    fn fmt_percent_is_two_decimals_unless_the_value_is_tiny() {
+        assert_eq!(fmt_percent(49.149_7), "49.15%");
+        assert_eq!(fmt_percent(0.0), "0.00%");
+        assert_eq!(fmt_percent(100.0), "100.00%");
+        assert_eq!(fmt_percent(0.123_4), "0.12%");
+        assert_eq!(fmt_percent(0.012_34), "0.012%");
+        assert_eq!(fmt_percent(0.000_456), "0.00046%");
     }
 
     #[test]

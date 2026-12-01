@@ -333,6 +333,9 @@ img.demo, video.demo {
   border: 1px solid var(--rule); margin-top: 2.5rem; background: #14171a;
 }
 
+figure { margin: 0; }
+figcaption { color: var(--body); font-size: 0.85rem; margin-top: 0.6rem; max-width: 70ch; }
+
 /* footer: the one dark band on the page */
 footer {
   background: var(--band); color: var(--band-ink);

@@ -45,7 +45,7 @@ mod ui;
 mod watch;
 mod widgets;
 
-use std::io::{self, Write as _, stderr};
+use std::io::{self, IsTerminal as _, Write as _, stderr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -57,7 +57,10 @@ use crossterm::event::{
     PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
 use crossterm::execute;
-use crossterm::terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode, supports_keyboard_enhancement};
+use crossterm::terminal::{
+    BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    supports_keyboard_enhancement,
+};
 use ratatui::Terminal;
 use ratatui::prelude::CrosstermBackend;
 
@@ -292,7 +295,7 @@ fn run_event_loop<W: io::Write>(
             pending = events.try_next();
         }
         if needs_redraw && (pending.is_none() || deferred >= MAX_DEFERRED_FRAMES) {
-            terminal.draw(|frame| ui::draw(frame, app))?;
+            draw_synchronised(terminal, app)?;
             needs_redraw = false;
             deferred = 0;
         } else if needs_redraw {
@@ -338,18 +341,13 @@ fn run_event_loop<W: io::Write>(
                 // still painted.
                 let was_animating = app.is_animating();
 
-                // Clear the flash after 1.5 seconds — unless it reports an
+                // Clear the flash once it is old enough — unless it reports an
                 // error, which stays until the next key press.
-                if let Some(flash_time) = app.yank.flash
-                    && app.yank.expires()
-                    && flash_time.elapsed() >= Duration::from_millis(1500)
-                {
-                    app.yank.clear();
-                }
+                let flash_expired = app.yank.expire(Instant::now());
 
                 app.poll_solve();
                 app.poll_watch();
-                needs_redraw |= was_animating || app.is_animating();
+                needs_redraw |= tick_needs_redraw(was_animating, app.is_animating(), flash_expired);
             }
             Event::Error(e) => return Err(e.into()),
         }
@@ -357,7 +355,90 @@ fn run_event_loop<W: io::Write>(
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+/// Start-up progress on stderr.
+///
+/// With `--summary` every step is a permanent line. Before the viewer opens it
+/// is a single line rewritten in place and erased by [`Progress::finish`], so
+/// nothing is left in the scrollback after the alternate screen closes.
+struct Progress {
+    permanent: bool,
+}
+
+impl Progress {
+    fn new(permanent: bool) -> Self {
+        Self { permanent }
+    }
+
+    /// Announce the step now under way.
+    fn step(&self, message: &str) -> io::Result<()> {
+        if self.permanent {
+            eprintln!("{message}");
+        } else if stderr().is_terminal() {
+            eprint!("\r\x1b[2K{message}");
+        }
+        stderr().flush()
+    }
+
+    /// A result worth keeping, shown only with `--summary`.
+    fn note(&self, message: &str) {
+        if self.permanent {
+            eprintln!("{message}");
+        }
+    }
+
+    /// Erase the transient line.
+    fn finish(&self) -> io::Result<()> {
+        if !self.permanent && stderr().is_terminal() {
+            eprint!("\r\x1b[2K");
+            stderr().flush()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Progress {
+    /// An early error return must not leave the line in front of the message.
+    fn drop(&mut self) {
+        if let Err(error) = self.finish() {
+            eprintln!("cannot clear the progress line: {error}");
+        }
+    }
+}
+
+/// Report a failure the way command-line tools do: `error: <message>` on
+/// stderr (the `Display` form, so a parse error keeps its real line breaks and
+/// caret) and exit status 1.
+/// Whether an idle tick repaints: while something animates, on the frame that
+/// ends the animation, and once when a flash expires. A flash on its own does
+/// not repaint on every tick in between.
+const fn tick_needs_redraw(was_animating: bool, is_animating: bool, flash_expired: bool) -> bool {
+    was_animating || is_animating || flash_expired
+}
+
+/// Paint one frame inside a synchronised update (DEC mode 2026): the terminal
+/// holds the output until the frame is complete, so a slow link or terminal
+/// never shows a half-painted screen or a cursor mid-move. Terminals without
+/// support ignore the sequences.
+fn draw_synchronised<W: io::Write>(terminal: &mut Terminal<CrosstermBackend<W>>, app: &mut App) -> io::Result<()> {
+    execute!(terminal.backend_mut(), BeginSynchronizedUpdate)?;
+    let drawn = terminal.draw(|frame| ui::draw(frame, app)).map(|_| ());
+    let ended = execute!(terminal.backend_mut(), EndSynchronizedUpdate);
+    // The draw error is the informative one; the terminal must be released either way.
+    drawn?;
+    ended
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let args = Cli::parse();
 
     // Validate file existence at the CLI boundary before doing any work.
@@ -422,8 +503,8 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
 
     // Parse both files in parallel using scoped threads.
     let start = Instant::now();
-    eprintln!("Parsing both files in parallel...");
-    stderr().flush()?;
+    let progress = Progress::new(args.summary);
+    progress.step("Parsing both files in parallel...")?;
 
     let (result1, result2) = std::thread::scope(|s| {
         let h1 = s.spawn(|| parse_file(&args.file1));
@@ -434,7 +515,7 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
     let (owned1, analysis1, line_map1, raw_text1) = result1.expect("file1 parse thread panicked")?;
     let (owned2, analysis2, line_map2, raw_text2) = result2.expect("file2 parse thread panicked")?;
 
-    eprintln!(
+    progress.note(&format!(
         "Parsed {} ({} vars, {} cons) and {} ({} vars, {} cons) in {:.1}s",
         args.file1.display(),
         owned1.variable_count(),
@@ -443,11 +524,10 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
         owned2.variable_count(),
         owned2.constraint_count(),
         start.elapsed().as_secs_f64(),
-    );
+    ));
 
     let diff_start = Instant::now();
-    eprint!("Computing diff... ");
-    stderr().flush()?;
+    progress.step("Computing diff...")?;
     let file1_str = args.file1.display().to_string();
     let file2_str = file2.display().to_string();
     let report = build_diff_report(&DiffInput {
@@ -462,7 +542,7 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
         // Cloned so the original options stay available for live rebuilds in the TUI.
         options: diff_options.clone(),
     });
-    eprintln!("done ({:.1}s, {} changes found)", diff_start.elapsed().as_secs_f64(), report.summary().total_changes());
+    progress.note(&format!("Diff done ({:.1}s, {} changes found)", diff_start.elapsed().as_secs_f64(), report.summary().total_changes()));
 
     // Non-interactive summary mode: print and exit.
     if args.summary {
@@ -477,24 +557,25 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
     let raw_text2: Arc<str> = raw_text2.into();
     let app = App::new(report, args.file1.clone(), file2, problem1, problem2, raw_text1, raw_text2, diff_options, line_map1, line_map2);
 
+    progress.finish()?;
     launch_tui(app, args.watch)
 }
 
 /// Inspect mode: parse the single file, build the inspect model, and launch (or summarise).
 fn run_inspect(args: &Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let start = Instant::now();
-    eprintln!("Parsing file...");
-    stderr().flush()?;
+    let progress = Progress::new(args.summary);
+    progress.step("Parsing file...")?;
 
     let (owned, analysis, line_map, raw_text) = parse_file(&args.file1)?;
 
-    eprintln!(
+    progress.note(&format!(
         "Parsed {} ({} vars, {} cons) in {:.1}s",
         args.file1.display(),
         owned.variable_count(),
         owned.constraint_count(),
         start.elapsed().as_secs_f64(),
-    );
+    ));
 
     let file_str = args.file1.display().to_string();
     let report = inspect_model::build_inspect_report(&file_str, &owned, &line_map, analysis);
@@ -509,13 +590,23 @@ fn run_inspect(args: &Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync
     let raw_text: Arc<str> = raw_text.into();
     let app = App::new_inspect(report, args.file1.clone(), problem, raw_text, line_map);
 
+    progress.finish()?;
     launch_tui(app, args.watch)
 }
 
 /// Shared TUI lifecycle: set up the terminal, run the event loop, and restore.
-fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    eprintln!("Launching viewer...");
+/// Whether to ask the terminal about the kitty keyboard protocol. The probe
+/// waits two seconds for a reply, which a terminal with no such protocol (a
+/// serial console, `TERM=dumb`, a bare pty) never sends: the screen stays blank
+/// that long. Windows has no `TERM`, and its terminals do answer.
+fn should_probe_keyboard(term: Option<&str>) -> bool {
+    if !cfg!(unix) {
+        return true;
+    }
+    !matches!(term, None | Some("" | "dumb" | "linux"))
+}
 
+fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Set up terminal — enable_raw_mode() must happen before EventHandler::new()
     // because the event thread immediately starts polling for key events.
     enable_raw_mode()?;
@@ -525,7 +616,8 @@ fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error
     // Ctrl+i are disambiguated from Tab on supporting terminals (kitty, WezTerm,
     // Ghostty, iTerm2, foot, Windows Terminal); legacy terminals keep the old
     // encoding.
-    let keyboard_enhanced = supports_keyboard_enhancement().unwrap_or(false);
+    let keyboard_enhanced =
+        should_probe_keyboard(std::env::var("TERM").ok().as_deref()) && supports_keyboard_enhancement().unwrap_or(false);
     KEYBOARD_ENHANCED.store(keyboard_enhanced, Ordering::Relaxed);
 
     let mut stderr_handle = stderr();
@@ -592,6 +684,69 @@ fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_terminal_that_cannot_answer_is_not_asked_about_the_keyboard() {
+        assert!(!should_probe_keyboard(None), "no TERM: a pty or a cron job");
+        assert!(!should_probe_keyboard(Some("")));
+        assert!(!should_probe_keyboard(Some("dumb")));
+        assert!(!should_probe_keyboard(Some("linux")), "the kernel console has no such protocol");
+        assert!(should_probe_keyboard(Some("xterm-kitty")));
+        assert!(should_probe_keyboard(Some("tmux-256color")));
+    }
+
+    /// A writer the test can read back after the terminal took ownership.
+    #[derive(Clone, Default)]
+    struct Shared(Arc<Mutex<Vec<u8>>>);
+    impl io::Write for Shared {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("test lock").write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_frame_is_wrapped_in_a_synchronised_update() {
+        use ratatui::layout::Rect;
+        use ratatui::{TerminalOptions, Viewport};
+
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        let shared = Shared::default();
+        let backend = CrosstermBackend::new(shared.clone());
+        let options = TerminalOptions { viewport: Viewport::Fixed(Rect::new(0, 0, 80, 24)) };
+        let mut terminal = Terminal::with_options(backend, options).expect("test terminal must build");
+        draw_synchronised(&mut terminal, &mut app).expect("draw must succeed");
+        let output = String::from_utf8_lossy(&shared.0.lock().expect("test lock")).into_owned();
+        assert!(output.starts_with("\u{1b}[?2026h"), "begins by holding the output: {output:?}");
+        assert!(output.ends_with("\u{1b}[?2026l"), "ends by releasing it: {output:?}");
+    }
+
+    #[test]
+    fn a_flash_forces_one_repaint_when_it_expires_and_none_before() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        app.flash_ok("Yanked: x");
+        let was = app.is_animating();
+        assert!(
+            !tick_needs_redraw(was, app.is_animating(), app.yank.expire(Instant::now())),
+            "a fresh flash repaints nothing on later ticks"
+        );
+
+        let later = Instant::now() + Duration::from_secs(3);
+        let expired = app.yank.expire(later);
+        assert!(expired, "an old flash is cleared");
+        assert!(tick_needs_redraw(false, false, expired), "and its removal is painted once");
+        assert!(!tick_needs_redraw(false, false, app.yank.expire(later)), "then nothing more");
+    }
+
+    #[test]
+    fn a_standing_error_flash_never_expires() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        app.flash_error("CSV export failed");
+        assert!(!app.yank.expire(Instant::now() + Duration::from_secs(60)));
+    }
 
     #[test]
     fn a_recorded_worker_panic_is_reported_once_by_the_disconnect_error() {

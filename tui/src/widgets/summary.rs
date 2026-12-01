@@ -28,6 +28,14 @@ pub fn build_summary_lines(
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(64);
 
     build_header(&mut lines, report);
+    let totals = summary.aggregate_counts();
+    // A table of zeros does not say the files match; say it.
+    if summary.total_changes() == 0 && report.name_changed.is_none() && report.sense_changed.is_none() {
+        lines.push(Line::from(Span::styled(
+            format!("  No differences: {} compared", crate::format::plural(totals.total(), "entry", "entries")),
+            Style::default().fg(theme().text),
+        )));
+    }
     lines.push(Line::from(""));
     let show_renamed = summary.aggregate_counts().renamed > 0;
     build_column_headings(&mut lines, show_renamed);
@@ -305,6 +313,8 @@ fn format_count_row(label: &str, counts: &DiffCounts, is_total: bool, show_renam
             3 => (counts.renamed, Style::default().fg(t.renamed)),
             _ => (counts.total(), entries_style),
         };
+        // A zero is the absence of a change, so it must not wear that change's colour.
+        let style = if value == 0 && index < 4 { Style::default().fg(t.muted) } else { style };
         spans.push(Span::styled(format!("{value:>width$}"), style));
     }
     Line::from(spans)
@@ -319,7 +329,7 @@ fn section_heading(lines: &mut Vec<Line<'static>>, title: &str) {
 fn comparison_header(lines: &mut Vec<Line<'static>>, label_width: usize) {
     let t = theme();
     lines.push(Line::from(vec![Span::styled(
-        format!("  {:<label_width$}{:>12}{:>12}{:>12}", "", "File A", "File B", "Delta"),
+        format!("  {:<label_width$}{:>12}{:>12}{:>12}", "", "File 1", "File 2", "Delta"),
         Style::default().fg(t.muted).add_modifier(Modifier::BOLD),
     )]));
     lines.push(Line::from(vec![Span::styled(format!("  {}", rule_str(label_width + 36)), Style::default().fg(t.muted))]));
@@ -368,11 +378,10 @@ fn comparison_row_str(lines: &mut Vec<Line<'static>>, label: &str, label_width: 
     ]));
 }
 
-/// A density (a fraction) as a percentage, in the shared number format —
-/// the same in the inspect and diff summaries, and never rounded to `0.00%`
-/// for a sparse model.
+/// A density (a fraction) as a percentage, in the shared percentage format —
+/// the same in the inspect and diff summaries and the other panes.
 fn density(fraction: f64) -> String {
-    format!("{}%", crate::format::fmt_num(fraction * 100.0))
+    crate::format::fmt_percent(fraction * 100.0)
 }
 
 /// Difference between two fractions in percentage points.
@@ -457,7 +466,7 @@ fn build_coefficient_table(lines: &mut Vec<Line<'static>>, a: &ProblemAnalysis, 
     let t = theme();
     // Two-column header (ranges don't have a meaningful delta)
     lines.push(Line::from(vec![Span::styled(
-        format!("  {:<W$}{:>16}{:>16}", "", "File A", "File B"),
+        format!("  {:<W$}{:>16}{:>16}", "", "File 1", "File 2"),
         Style::default().fg(t.muted).add_modifier(Modifier::BOLD),
     )]));
     lines.push(Line::from(vec![Span::styled(format!("  {}", rule_str(W + 32)), Style::default().fg(t.muted))]));
@@ -499,14 +508,14 @@ fn build_issues_section(lines: &mut Vec<Line<'static>>, report: &LpDiffReport, a
 
     // Summary counts line
     lines.push(Line::from(vec![
-        Span::styled("  File A: ", Style::default().fg(t.muted)),
+        Span::styled("  File 1: ", Style::default().fg(t.muted)),
         issue_count_span(err1, "error", t.removed),
         Span::styled(", ", Style::default().fg(t.muted)),
         issue_count_span(warn1, "warning", t.modified),
         Span::styled(", ", Style::default().fg(t.muted)),
         issue_count_span(info1, "info", t.info),
         Span::styled("  \u{2502}  ", Style::default().fg(t.muted)),
-        Span::styled("File B: ", Style::default().fg(t.muted)),
+        Span::styled("File 2: ", Style::default().fg(t.muted)),
         issue_count_span(err2, "error", t.removed),
         Span::styled(", ", Style::default().fg(t.muted)),
         issue_count_span(warn2, "warning", t.modified),
@@ -521,13 +530,13 @@ fn build_issues_section(lines: &mut Vec<Line<'static>>, report: &LpDiffReport, a
 
     lines.push(Line::from(""));
 
-    // File A issues
+    // File 1 issues
     let label_a = short_filename(&report.file1);
     for issue in &analysis1.issues {
         lines.push(format_issue_line(&label_a, issue));
     }
 
-    // File B issues
+    // File 2 issues
     let label_b = short_filename(&report.file2);
     for issue in &analysis2.issues {
         lines.push(format_issue_line(&label_b, issue));
@@ -577,6 +586,20 @@ mod tests {
         assert_eq!(delta_colour_i64(-3), t.secondary_accent);
         assert_eq!(delta_colour_i64(0), t.muted);
         assert_ne!(delta_colour_i64(3), t.added, "a rise is not a verdict");
+    }
+
+    #[test]
+    fn a_zero_count_is_muted_and_a_real_one_keeps_its_kind_colour() {
+        let t = theme();
+        let counts = DiffCounts { added: 0, removed: 2, modified: 0, renamed: 0, ..DiffCounts::default() };
+        let line = format_count_row("Variables", &counts, false, true);
+        let colour_of = |text: &str| line.spans.iter().find(|span| span.content.trim() == text).and_then(|span| span.style.fg);
+        // Columns are Added, Removed, Modified, Renamed, Entries: the zeros come first.
+        let colours: Vec<_> = line.spans.iter().skip(1).map(|span| span.style.fg).collect();
+        assert_eq!(colours[0], Some(t.muted), "zero added is muted");
+        assert_eq!(colours[1], Some(t.removed), "two removed keeps the removal colour");
+        assert_eq!(colours[2], Some(t.muted), "zero modified is muted");
+        assert_eq!(colour_of("2"), Some(t.removed));
     }
 
     #[test]

@@ -13,16 +13,16 @@ expression: text
   TOTAL              1       1        2       6
 
   Problem Dimensions ─────────────────────────────────
-                          File A      File B       Delta
+                          File 1      File 2       Delta
   ──────────────────────────────────────────────────────
   Variables                    2           2           —
   Constraints                  2           2           —
   Non-zeros                    4           4           —
-  Density                   100%        100%           —
+  Density                100.00%     100.00%           —
   Vars/constraint            2–2         2–2
 
   Variable Types ─────────────────────────────────────
-                          File A      File B       Delta
+                          File 1      File 2       Delta
   ──────────────────────────────────────────────────────
   Binary                       0           0           —
   Integer                      0           0           —
@@ -35,7 +35,7 @@ expression: text
   Semi-continuous              0           0           —
 
   Constraint Types ───────────────────────────────────
-                          File A      File B       Delta
+                          File 1      File 2       Delta
   ──────────────────────────────────────────────────────
   Equality (=)                 0           0           —
   <= constraints               1           1           —
@@ -46,14 +46,14 @@ expression: text
   SOS2                         0           0           —
 
   Coefficient Scaling ────────────────────────────────
-                              File A          File B
+                              File 1          File 2
   ──────────────────────────────────────────────────
   Coeff range         [1.0e0, 1.0e0]  [1.0e0, 2.0e0]
   Coeff ratio                 3.00e0          4.00e0
   RHS range           [2.0e0, 8.0e0]  [3.0e0, 1.2e1]
 
   Issues ─────────────────────────────────────────────
-  File A: 0 errors, 1 warning, 0 infos  │  File B: 0 errors, 1 warning, 0 infos
+  File 1: 0 errors, 1 warning, 0 infos  │  File 2: 0 errors, 1 warning, 0 infos
 
   [WARNING] a.lp: Problem may be over-constrained: 2 constraints for 2 variables
   [WARNING] b.lp: Problem may be over-constrained: 2 constraints for 2 variables

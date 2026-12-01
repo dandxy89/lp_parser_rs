@@ -28,6 +28,154 @@ fn slice_columns(text: &str, skip: usize, width: usize) -> String {
     out
 }
 
+/// What a character of an LP source line is, for colouring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Plain,
+    Comment,
+    /// A section word (`Minimize`, `Subject To`, `Bounds`, `End`, ...).
+    Keyword,
+    Number,
+    /// The name before the colon of a labelled row (`c1:`).
+    Label,
+}
+
+/// Section words that open a line: a line of just these, or an objective
+/// sense opening a line.
+const SECTION_WORDS: [&str; 24] = [
+    "minimize",
+    "minimise",
+    "minimum",
+    "min",
+    "maximize",
+    "maximise",
+    "maximum",
+    "max",
+    "subject to",
+    "such that",
+    "s.t.",
+    "st",
+    "bounds",
+    "bound",
+    "binary",
+    "binaries",
+    "bin",
+    "generals",
+    "general",
+    "integers",
+    "semi-continuous",
+    "sos",
+    "sets",
+    "end",
+];
+
+/// The class of each character of `source`, an LP line. A lexical reading, so
+/// it is cheap, needs no syntax tree, and works while the text is mid-edit.
+fn classify_line(source: &str) -> Vec<Class> {
+    let chars: Vec<char> = source.chars().collect();
+    let mut classes = vec![Class::Plain; chars.len()];
+    // A backslash starts a comment that runs to the end of the line.
+    let code_end = chars.iter().position(|&c| c == '\\').unwrap_or(chars.len());
+    for class in &mut classes[code_end..] {
+        *class = Class::Comment;
+    }
+    let code: String = chars[..code_end].iter().collect();
+    let lead = chars[..code_end].iter().take_while(|c| c.is_whitespace()).count();
+
+    // A section word at the start of the line (the longest that fits).
+    let lower = code.trim().to_ascii_lowercase();
+    let section = SECTION_WORDS
+        .iter()
+        .filter(|word| lower == **word || lower.starts_with(&format!("{word} ")) || lower.starts_with(&format!("{word}:")))
+        .max_by_key(|word| word.len());
+    let mut from = lead;
+    if let Some(word) = section {
+        let end = lead + word.chars().count();
+        for class in &mut classes[lead..end.min(code_end)] {
+            *class = Class::Keyword;
+        }
+        from = end;
+    }
+
+    // Names, numbers and labels in the rest of the code.
+    let word = |c: char| {
+        c.is_alphanumeric()
+            || matches!(c, '_' | '.' | '[' | ']' | '(' | ')' | '$' | '~' | '&' | '#' | '@' | '\'' | '{' | '}' | '!' | '?' | '|')
+    };
+    let mut at = from;
+    let mut first_run = section.is_none();
+    while at < code_end {
+        if !word(chars[at]) {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < code_end && word(chars[at]) {
+            at += 1;
+        }
+        let run: String = chars[start..at].iter().collect();
+        let numeric = run.starts_with(|c: char| c.is_ascii_digit() || c == '.') && run.parse::<f64>().is_ok();
+        // An exponent's sign is part of the number: `1e-5`.
+        let (end, numeric) = if !numeric
+            && run.ends_with(['e', 'E'])
+            && run[..run.len() - 1].parse::<f64>().is_ok()
+            && matches!(chars.get(at), Some('+' | '-'))
+            && chars.get(at + 1).is_some_and(char::is_ascii_digit)
+        {
+            let mut end = at + 1;
+            while chars.get(end).is_some_and(char::is_ascii_digit) && end < code_end {
+                end += 1;
+            }
+            (end, true)
+        } else {
+            (at, numeric)
+        };
+        if numeric {
+            for class in &mut classes[start..end] {
+                *class = Class::Number;
+            }
+            at = end;
+        } else if first_run && chars.get(at) == Some(&':') {
+            for class in &mut classes[start..at] {
+                *class = Class::Label;
+            }
+        }
+        first_run = false;
+    }
+    classes
+}
+
+/// The visible part of an LP source line, coloured by [`classify_line`].
+fn highlighted_columns(source: &str, skip: usize, width: usize) -> Vec<Span<'static>> {
+    let t = theme();
+    let style_of = |class: Class| match class {
+        Class::Plain => Style::default().fg(t.text),
+        Class::Comment => Style::default().fg(t.muted),
+        Class::Keyword => Style::default().fg(t.heading).add_modifier(Modifier::BOLD),
+        Class::Number => Style::default().fg(t.info),
+        Class::Label => Style::default().fg(t.accent),
+    };
+    let classes = classify_line(source);
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut column = 0;
+    for (ch, class) in source.chars().zip(classes) {
+        let w = ch.width().unwrap_or(0);
+        if column >= skip && column + w <= skip + width {
+            let shown = if ch == '\t' { ' ' } else { ch };
+            let style = style_of(class);
+            match spans.last_mut() {
+                Some(last) if last.style == style => last.content.to_mut().push(shown),
+                _ => spans.push(Span::styled(shown.to_string(), style)),
+            }
+        }
+        column += w;
+        if column >= skip + width {
+            break;
+        }
+    }
+    spans
+}
+
 pub fn draw_source(frame: &mut Frame, area: Rect, app: &mut App) {
     let Some(editor) = app.editor.as_deref_mut() else { return };
     if area.width < 10 || area.height < 3 {
@@ -64,15 +212,23 @@ pub fn draw_source(frame: &mut Frame, area: Rect, app: &mut App) {
         };
         let number = Span::styled(
             format!("{:>width$} ", line + 1, width = gutter - 1),
-            Style::default().fg(if line == cursor_line { t.text } else { t.faint }),
+            Style::default().fg(if line == cursor_line { t.text } else { t.muted }),
         );
         let source = editor.line_text(line);
-        let style = if source.trim_start().starts_with('\\') { Style::default().fg(t.muted) } else { Style::default().fg(t.text) };
-        let mut text = Span::styled(slice_columns(source, hscroll, text_width), style);
-        if line == cursor_line {
-            text.style = text.style.bg(t.selection_bg_dim);
+        let mut spans = vec![marker, number];
+        if editor.mps {
+            let style = if source.trim_start().starts_with('*') { Style::default().fg(t.muted) } else { Style::default().fg(t.text) };
+            spans.push(Span::styled(slice_columns(source, hscroll, text_width), style));
+        } else {
+            spans.extend(highlighted_columns(source, hscroll, text_width));
         }
-        lines.push(Line::from(vec![marker, number, text]));
+        if line == cursor_line {
+            // The cursor line is tinted behind whatever the colouring says.
+            for span in &mut spans[2..] {
+                span.style = span.style.bg(t.selection_bg_dim);
+            }
+        }
+        lines.push(Line::from(spans));
     }
     frame.render_widget(Paragraph::new(lines), Rect { height: area.height - 1, ..area });
 
@@ -112,7 +268,7 @@ fn draw_status(frame: &mut Frame, area: Rect, editor: &Editor) {
                 Some(message) => spans.push(Span::styled(format!("  {message}"), Style::default().fg(t.info))),
                 None => spans.push(Span::styled(
                     "  gd gr K ]d [d  :w :q :format :rename :actions  Enter:select entry  Esc:close",
-                    Style::default().fg(t.faint),
+                    Style::default().fg(t.muted),
                 )),
             }
             let position = format!(" {}:{} ", editor.cursor_line() + 1, editor.cursor_column() + 1);
@@ -155,4 +311,53 @@ fn draw_popup(frame: &mut Frame, area: Rect, editor: &Editor) {
         })
         .collect();
     frame.render_widget(Paragraph::new(body).block(block), popup);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The text of each run of `source` with class `class`.
+    fn runs(source: &str, class: Class) -> Vec<String> {
+        let classes = classify_line(source);
+        let mut out = Vec::new();
+        let mut current = String::new();
+        for (ch, c) in source.chars().zip(classes) {
+            if c == class {
+                current.push(ch);
+            } else if !current.is_empty() {
+                out.push(std::mem::take(&mut current));
+            }
+        }
+        if !current.is_empty() {
+            out.push(current);
+        }
+        out
+    }
+
+    #[test]
+    fn section_words_numbers_labels_and_comments_are_told_apart() {
+        assert_eq!(runs("Subject To", Class::Keyword), ["Subject To"]);
+        assert_eq!(runs("Minimize", Class::Keyword), ["Minimize"]);
+        assert_eq!(runs("End", Class::Keyword), ["End"]);
+        assert_eq!(runs(" c1: 3 x1 + 2.5 y >= 1e-3 \\ note 7", Class::Label), ["c1"]);
+        assert_eq!(runs(" c1: 3 x1 + 2.5 y >= 1e-3 \\ note 7", Class::Number), ["3", "2.5", "1e-3"]);
+        assert_eq!(runs(" c1: 3 x1 + 2.5 y >= 1e-3 \\ note 7", Class::Comment), ["\\ note 7"]);
+        assert_eq!(runs("max: 3 x", Class::Keyword), ["max"], "a sense opening an objective line");
+    }
+
+    #[test]
+    fn digits_inside_a_name_are_not_numbers_and_a_name_is_not_a_keyword() {
+        assert_eq!(runs("x12 + y_3", Class::Number), Vec::<String>::new());
+        assert_eq!(runs("minimal_cost: x >= 2", Class::Keyword), Vec::<String>::new(), "only a whole section word counts");
+    }
+
+    #[test]
+    fn columns_keep_every_character_and_the_colours() {
+        let spans = highlighted_columns("c1: 3 x >= 4", 0, 40);
+        let text: String = spans.iter().map(|span| span.content.as_ref()).collect();
+        assert_eq!(text, "c1: 3 x >= 4");
+        let slice: String = highlighted_columns("c1: 3 x >= 4", 4, 3).iter().map(|span| span.content.as_ref()).collect();
+        assert_eq!(slice, "3 x", "a horizontal scroll slices by display column");
+    }
 }

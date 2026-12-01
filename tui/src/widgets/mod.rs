@@ -86,8 +86,10 @@ pub fn panel_block(border_style: Style) -> Block<'static> {
         .border_style(border_style);
     let block = if crate::glyphs::ascii() { block.border_set(ASCII_BORDER) } else { block };
     // A focused panel's title takes its border's colour too; spans that carry
-    // their own colour (a diff badge) keep it.
-    if focused { block.title_style(border_style) } else { block }
+    // their own colour (a diff badge) keep it. An unfocused title is read, not
+    // decoration (it holds the `n/N` position), so it takes `muted`: the border
+    // colour is too faint for text.
+    if focused { block.title_style(border_style) } else { block.title_style(Style::default().fg(theme().muted)) }
 }
 
 /// Line style of a panel border: heavy for the focused panel when the palette
@@ -447,6 +449,94 @@ pub fn report_rect(area: Rect, content_lines: usize) -> Rect {
     Rect { x: area.x, y: area.y + 1 + (available - height) / 2, width: area.width, height }
 }
 
+/// `lines` wrapped to `width` columns, so a long reading is shown whole
+/// instead of being clipped at the pane's edge.
+///
+/// A line that fits is borrowed untouched. One that does not breaks at
+/// spaces, and each continuation hangs under the text it continues: under the
+/// value of a `label  value` row, otherwise two columns in from the line's own
+/// indent. A word wider than the pane is split rather than lost.
+pub fn wrap_lines<'a>(lines: &'a [Line<'static>], width: usize) -> Cow<'a, [Line<'static>]> {
+    if width == 0 || lines.iter().all(|line| line.width() <= width) {
+        return Cow::Borrowed(lines);
+    }
+    let mut out = Vec::with_capacity(lines.len() + 8);
+    for line in lines {
+        if line.width() <= width {
+            out.push(line.clone());
+        } else {
+            wrap_line(line, width, &mut out);
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// Wrap one over-wide line into `out`.
+fn wrap_line(line: &Line<'static>, width: usize, out: &mut Vec<Line<'static>>) {
+    use unicode_width::UnicodeWidthChar as _;
+
+    debug_assert!(width > 0, "wrapping needs at least one column");
+    let cells: Vec<(char, Style)> = line.spans.iter().flat_map(|span| span.content.chars().map(|c| (c, span.style))).collect();
+    let lead = cells.iter().take_while(|(c, _)| *c == ' ').count();
+    // A `label  value` row hangs under its value; anything else a step in.
+    let label = match line.spans.as_slice() {
+        [first, _] if first.content.ends_with(' ') && !first.content.trim().is_empty() => first.width(),
+        _ => lead + 2,
+    };
+    // Keep a usable text column on a narrow pane.
+    let indent = if label * 2 > width { lead.min(width / 2) } else { label };
+    let mut start = 0;
+    let mut first_row = true;
+    while start < cells.len() {
+        let pad = if first_row { 0 } else { indent };
+        let room = width.saturating_sub(pad).max(1);
+        // The longest prefix that fits, then back up to a space if the rest goes on.
+        let mut used = 0;
+        let mut end = start;
+        while end < cells.len() {
+            let w = cells[end].0.width().unwrap_or(0);
+            if used + w > room {
+                break;
+            }
+            used += w;
+            end += 1;
+        }
+        let mut cut = end;
+        let mut broke_at_space = false;
+        if end < cells.len() {
+            // Back up to the last space that leaves some text on this row.
+            let space = cells[start..end].iter().rposition(|(c, _)| *c == ' ').map(|i| start + i);
+            if let Some(space) = space.filter(|&at| cells[start..at].iter().any(|(c, _)| *c != ' ')) {
+                cut = space;
+                broke_at_space = true;
+            }
+        }
+        if cut == start {
+            // Not even one cell fits (a wide glyph in a one-column pane): take it anyway.
+            cut = (start + 1).min(cells.len());
+        }
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        if pad > 0 {
+            spans.push(Span::raw(" ".repeat(pad)));
+        }
+        for &(c, style) in &cells[start..cut] {
+            match spans.last_mut() {
+                Some(last) if last.style == style => last.content.to_mut().push(c),
+                _ => spans.push(Span::styled(c.to_string(), style)),
+            }
+        }
+        out.push(Line::from(spans));
+        start = cut;
+        if broke_at_space {
+            // The space the line broke at is not carried to the next row.
+            while start < cells.len() && cells[start].0 == ' ' {
+                start += 1;
+            }
+        }
+        first_row = false;
+    }
+}
+
 /// Draw a scrollable report pane: `lines` inside `block` at `popup`, from
 /// `scroll`, with the shared scrollbar down the right edge when the content
 /// is taller than the pane.
@@ -598,6 +688,42 @@ pub fn centred_rect(area: Rect, width: u16, height: u16) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn flat(lines: &[Line<'static>]) -> Vec<String> {
+        lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect()).collect()
+    }
+
+    #[test]
+    fn wrap_lines_borrows_when_everything_fits() {
+        let lines = vec![Line::from("  short")];
+        assert!(matches!(wrap_lines(&lines, 20), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn wrap_lines_hangs_a_long_reading_under_its_start() {
+        let lines =
+            vec![Line::from(Span::styled("  WeakBound: check each M against the largest value its variable can take", Style::new()))];
+        let wrapped = wrap_lines(&lines, 30);
+        let rows = flat(&wrapped);
+        assert!(rows.len() > 1, "{rows:?}");
+        assert!(rows.iter().all(|r| r.chars().count() <= 30), "{rows:?}");
+        assert!(rows[1..].iter().all(|r| r.starts_with("    ") && !r.starts_with("     ")), "{rows:?}");
+        let words =
+            |rows: &[String]| rows.iter().flat_map(|r| r.split_whitespace().map(str::to_owned).collect::<Vec<_>>()).collect::<Vec<_>>();
+        assert_eq!(words(&rows), words(&flat(&lines)), "no word is lost");
+    }
+
+    #[test]
+    fn wrap_lines_hangs_a_label_row_under_its_value_and_splits_a_long_word() {
+        let lines = vec![Line::from(vec![Span::raw("  label     "), Span::raw("alpha beta gamma delta epsilon_zeta_eta_theta_iota")])];
+        let rows = flat(&wrap_lines(&lines, 28));
+        assert!(rows.iter().all(|r| r.chars().count() <= 28), "{rows:?}");
+        assert!(rows[1..].iter().all(|r| r.starts_with("            ")), "continuations align with the value: {rows:?}");
+        assert!(
+            rows.concat().contains("epsilon_zeta_eta_theta_iota") || rows.iter().map(|r| r.trim()).collect::<String>().contains("epsilon"),
+            "{rows:?}"
+        );
+    }
 
     /// The windowed scroll pane must draw exactly what scrolling a paragraph
     /// of every line would.
@@ -764,5 +890,26 @@ mod tests {
         assert_eq!(spinner_frame(Duration::from_millis(0)), SPINNER_FRAMES[0]);
         assert_eq!(spinner_frame(Duration::from_millis(150)), SPINNER_FRAMES[1]);
         assert_eq!(spinner_frame(Duration::from_secs(1)), SPINNER_FRAMES[0]);
+    }
+
+    /// The title of an unfocused panel carries the `n/N` position, so it is
+    /// drawn in `muted`, not in the (faint) border colour.
+    #[test]
+    fn an_unfocused_panel_title_is_muted_and_a_focused_one_takes_the_border_colour() {
+        use ratatui::buffer::Buffer;
+        use ratatui::widgets::Widget as _;
+
+        let area = Rect::new(0, 0, 20, 3);
+        let title_fg = |style: Style| {
+            let mut buffer = Buffer::empty(area);
+            panel_block(style).title("Title").render(area, &mut buffer);
+            buffer[(2, 0)].fg
+        };
+        let t = theme();
+        let unfocused = title_fg(Style::default().fg(t.border));
+        assert_eq!(unfocused, t.muted, "an unfocused title is readable");
+        assert_ne!(unfocused, t.border);
+        let focused = title_fg(Style::default().fg(t.border_focus).add_modifier(Modifier::BOLD));
+        assert_eq!(focused, t.border_focus);
     }
 }

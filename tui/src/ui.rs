@@ -77,9 +77,18 @@ const MIN_HEIGHT: u16 = 15;
 
 /// Render the entire TUI for the current application state.
 pub fn draw(frame: &mut Frame, app: &mut App) {
+    draw_screen(frame, app);
+    // `--ascii` promises no non-ASCII chrome: enforce it on the finished frame.
+    if crate::glyphs::ascii() {
+        crate::glyphs::asciify(frame.buffer_mut());
+    }
+}
+
+fn draw_screen(frame: &mut Frame, app: &mut App) {
     // Below the minimum size the layout cannot render legibly — show a hint
     // rather than a broken UI.
     let full = frame.area();
+    app.layout.screen = full;
     if full.width < MIN_WIDTH || full.height < MIN_HEIGHT {
         draw_too_small(frame, full);
         return;
@@ -149,7 +158,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     } else {
         focus_border_style(Focus::NameList, Focus::Detail)
     };
-    draw_divider_junctions(frame, main_area, detail_area.x, divider_style);
+    draw_divider_junctions(frame, main_area, detail_area.x, divider_style, app.focus);
 
     // Detail scrollbar — the sidebar has one; the detail panel deserves the
     // same position feedback without needing focus.
@@ -289,6 +298,9 @@ const fn focus_hints(app: &App) -> &'static str {
         let raw = matches!(app.mode, AppMode::Diff) && matches!(app.active_section, Section::Constraints | Section::Objectives);
         return if raw { "j/k:scroll  r:raw  Y:yank detail  h:back  ?:help" } else { "j/k:scroll  Y:yank detail  h:back  ?:help" };
     }
+    if matches!(app.focus, Focus::SectionSelector) {
+        return "\u{2190}/\u{2192}:section  j:open  S:solve  /:search  ?:help";
+    }
     match (app.mode, app.active_section) {
         (_, Section::Summary | Section::Numerics) => "1-5:section  S:solve  w:csv  /:search  ^p:palette  ?:help",
         (AppMode::Diff, Section::Constraints) => "E:what-if  r:raw  +/-/m:filter  s:sort  y:yank  ?:help",
@@ -308,7 +320,8 @@ fn draw_status(
     total_changes: usize,
     filter_count: usize,
 ) {
-    let detail_pos = if app.focus == Focus::Detail && app.layout.detail_content_lines > 0 {
+    // Behind an overlay the detail is not what the keys scroll.
+    let detail_pos = if app.focus == Focus::Detail && app.layout.detail_content_lines > 0 && !app.has_overlay() {
         Some(status_bar::DetailPosition { scroll: app.detail_scroll, content_lines: app.layout.detail_content_lines })
     } else {
         None
@@ -382,6 +395,8 @@ fn draw_status(
             section_counts: &section_counts,
             filter_label: app.filter.label(),
             filter_count,
+            show_filter: matches!(app.active_section, Section::Variables | Section::Constraints | Section::Objectives)
+                && !app.has_overlay(),
             detail_position: detail_pos.as_ref(),
             yank_flash: yank_flash.as_ref(),
             ignore_order: app.ignore_order,
@@ -399,13 +414,28 @@ fn draw_status(
 ///
 /// `x` is the shared column; `area` spans both panels. The junctions take
 /// `style`, the divider's own, so they match whichever border owns it.
-fn draw_divider_junctions(frame: &mut Frame, area: Rect, x: u16, style: Style) {
+fn draw_divider_junctions(frame: &mut Frame, area: Rect, x: u16, style: Style, focus: Focus) {
     if area.height < 2 || x <= area.x || x >= area.right() {
         return;
     }
     let colour = style.fg.unwrap_or(theme().border);
-    crate::widgets::draw_junction(frame, (x, area.y), "\u{252c}", colour);
-    crate::widgets::draw_junction(frame, (x, area.bottom().saturating_sub(1)), "\u{2534}", colour);
+    let (top, bottom) = divider_junctions(theme().focus_thick, focus);
+    crate::widgets::draw_junction(frame, (x, area.y), top, colour);
+    crate::widgets::draw_junction(frame, (x, area.bottom().saturating_sub(1)), bottom, colour);
+}
+
+/// The `(top, bottom)` junction glyphs for the shared divider. Where the
+/// focused panel's border is heavy (`focus_thick`), the divider is heavy, and
+/// so is the focused panel's own top and bottom edge, while the other panel's
+/// stays light: the glyphs must carry those weights or the corner shows a seam.
+const fn divider_junctions(focus_thick: bool, focus: Focus) -> (&'static str, &'static str) {
+    match (focus_thick, focus) {
+        // The list is focused: heavy to the left of the divider.
+        (true, Focus::NameList) => ("\u{2531}", "\u{2539}"),
+        // The detail is focused: heavy to the right.
+        (true, Focus::Detail) => ("\u{2532}", "\u{253a}"),
+        _ => ("\u{252c}", "\u{2534}"),
+    }
 }
 
 /// Render a centred "terminal too small" hint for sub-minimum window sizes.
@@ -432,7 +462,9 @@ fn draw_inspect_detail(frame: &mut Frame, area: Rect, app: &App, entry_index: us
     match app.active_section {
         Section::Variables => {
             debug_assert!(entry_index < app.report.variables.entries.len(), "variable entry_index {entry_index} out of bounds");
-            detail::render_inspect_variable(frame, area, &app.report.variables.entries[entry_index], border_style, scroll)
+            let entry = &app.report.variables.entries[entry_index];
+            let usage = app.variable_usage.as_ref().map(|usage| usage.of(&app.report, &entry.name));
+            detail::render_inspect_variable(frame, area, entry, usage.as_ref(), border_style, scroll)
         }
         Section::Constraints => {
             debug_assert!(entry_index < app.report.constraints.entries.len(), "constraint entry_index {entry_index} out of bounds");
@@ -464,6 +496,10 @@ fn draw_detail_panel(frame: &mut Frame, area: ratatui::layout::Rect, app: &mut A
     } else if let Some(entry_index) = app.selected_entry_index() {
         // Inspect mode renders each entry as a neutral single-model view.
         if app.mode == AppMode::Inspect {
+            // A variable's detail lists the constraints it appears in, which needs the index built once.
+            if app.active_section == Section::Variables && app.variable_usage.is_none() {
+                app.variable_usage = Some(crate::inspect_model::VariableUsage::build(&app.report));
+            }
             draw_inspect_detail(frame, area, app, entry_index, border_style)
         } else {
             // Check for raw view mode on supported sections (Constraints, Objectives).
@@ -533,6 +569,21 @@ fn draw_detail_panel(frame: &mut Frame, area: ratatui::layout::Rect, app: &mut A
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_divider_junctions_carry_the_weight_of_the_focused_border() {
+        assert_eq!(divider_junctions(false, Focus::Detail), ("\u{252c}", "\u{2534}"), "a light theme keeps the light tees");
+        assert_eq!(divider_junctions(true, Focus::SectionSelector), ("\u{252c}", "\u{2534}"), "nothing heavy while the tab bar has focus");
+        let (list_top, list_bottom) = divider_junctions(true, Focus::NameList);
+        let (detail_top, detail_bottom) = divider_junctions(true, Focus::Detail);
+        assert_ne!(list_top, detail_top, "heavy to the left or to the right of the divider");
+        for glyph in [list_top, list_bottom, detail_top, detail_bottom] {
+            let mut chars = glyph.chars();
+            let single = chars.next().expect("one glyph");
+            assert!(chars.next().is_none());
+            assert!(crate::glyphs::ascii_equivalent(single).is_some(), "{glyph} has an ASCII stand-in");
+        }
+    }
 
     #[test]
     fn hints_follow_the_layer_that_takes_the_keys() {

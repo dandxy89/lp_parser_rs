@@ -318,13 +318,19 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.navigate_up(),
             KeyCode::Char('g') | KeyCode::Home => self.jump_to_top(),
             KeyCode::Char('G') | KeyCode::End => self.jump_to_bottom(),
+            // A page is the focused panel's visible height, as for Ctrl-f / Ctrl-b.
+            KeyCode::PageDown => self.page_down(self.focused_panel_rows()),
+            KeyCode::PageUp => self.page_up(self.focused_panel_rows()),
 
             KeyCode::Enter => self.handle_enter(),
             KeyCode::Esc => self.handle_escape(),
 
             // h/l focus movement (left/right between sidebar and detail).
-            KeyCode::Char('l') => self.focus_detail(),
-            KeyCode::Char('h') => self.focus_sidebar(),
+            // On the tab bar (reached by a click) the arrows are its own axis.
+            KeyCode::Right if self.focus == Focus::SectionSelector => self.step_section(true),
+            KeyCode::Left if self.focus == Focus::SectionSelector => self.step_section(false),
+            KeyCode::Char('l') | KeyCode::Right => self.focus_detail(),
+            KeyCode::Char('h') | KeyCode::Left => self.focus_sidebar(),
 
             // Unlike the palette's "Show help", the key toggles.
             KeyCode::Char('?') => {
@@ -339,6 +345,10 @@ impl App {
             KeyCode::Char('v') => self.open_source(false),
             #[cfg(feature = "editor")]
             KeyCode::Char('V') => self.open_source(true),
+            // Release binaries are built without the editor; say so rather than
+            // leave the key looking broken.
+            #[cfg(not(feature = "editor"))]
+            KeyCode::Char('v' | 'V') => self.flash_warn("The source editor is not built in: rebuild with --features editor"),
 
             // Every other single-character key is the command table's: the one
             // place a key is bound to an action, shared with the palette.
@@ -375,13 +385,19 @@ impl App {
         }
     }
 
-    /// Handle Ctrl-modified keys. Returns `true` if the key was consumed.
-    fn handle_ctrl_key(&mut self, key: KeyEvent) -> bool {
-        let visible = match self.focus {
+    /// Rows visible inside the focused panel (its height less the border); `0`
+    /// for the tab bar, where paging does nothing.
+    fn focused_panel_rows(&self) -> usize {
+        match self.focus {
             Focus::NameList => self.layout.name_list_height.saturating_sub(2) as usize,
             Focus::Detail => self.layout.detail_height.saturating_sub(2) as usize,
             Focus::SectionSelector => 0,
-        };
+        }
+    }
+
+    /// Handle Ctrl-modified keys. Returns `true` if the key was consumed.
+    fn handle_ctrl_key(&mut self, key: KeyEvent) -> bool {
+        let visible = self.focused_panel_rows();
         match key.code {
             KeyCode::Char('d') => self.page_down(visible / 2),
             KeyCode::Char('u') => self.page_up(visible / 2),
@@ -472,13 +488,19 @@ impl App {
         };
     }
 
+    /// Move to the next (`true`) or previous section, stopping at the ends.
+    /// The tab bar's own motion: `←`/`→` and the wheel over it.
+    fn step_section(&mut self, forward: bool) {
+        let current = self.active_section.index();
+        let next = if forward { (current + 1).min(Section::ALL.len() - 1) } else { current.saturating_sub(1) };
+        self.select_section_via_selector(Section::from_index(next));
+    }
+
     fn navigate_down(&mut self) {
         match self.focus {
-            Focus::SectionSelector => {
-                let current = self.section_selector_state.selected().unwrap_or(0);
-                let new_index = (current + 1).min(Section::ALL.len() - 1);
-                self.select_section_via_selector(Section::from_index(new_index));
-            }
+            // Down leaves the tab bar for the content below it; the tab bar's
+            // own axis is horizontal.
+            Focus::SectionSelector => self.handle_enter(),
             Focus::NameList => {
                 let len = self.name_list_len();
                 if len == 0 {
@@ -498,11 +520,7 @@ impl App {
 
     fn navigate_up(&mut self) {
         match self.focus {
-            Focus::SectionSelector => {
-                let current = self.section_selector_state.selected().unwrap_or(0);
-                let new_index = current.saturating_sub(1);
-                self.select_section_via_selector(Section::from_index(new_index));
-            }
+            Focus::SectionSelector => {}
             Focus::NameList => {
                 let len = self.name_list_len();
                 if len == 0 {
@@ -580,15 +598,22 @@ impl App {
         }
     }
 
+    /// `Esc` backs out one step without ever parking focus on the tab bar: the
+    /// detail panel returns to its list, and the list clears an active filter.
+    /// With nothing to back out of it does nothing.
     fn handle_escape(&mut self) {
-        if self.focus == Focus::Detail {
-            if self.has_name_list() && self.active_name_list_state_mut().selected().is_some() {
-                self.focus = Focus::NameList;
-            } else {
-                self.focus = Focus::SectionSelector;
+        match self.focus {
+            Focus::Detail => {
+                if self.has_name_list() && self.active_name_list_state_mut().selected().is_some() {
+                    self.focus = Focus::NameList;
+                }
             }
-        } else if self.focus == Focus::NameList {
-            self.focus = Focus::SectionSelector;
+            Focus::NameList => {
+                if self.filter != DiffFilter::All {
+                    self.set_filter(DiffFilter::All);
+                }
+            }
+            Focus::SectionSelector => {}
         }
     }
 
@@ -1552,6 +1577,12 @@ impl App {
         // An open overlay owns the mouse: the wheel scrolls it where it
         // scrolls, and nothing reaches the lists behind it.
         if self.has_overlay() {
+            match self.top_overlay() {
+                Some(Overlay::Search) => return self.handle_picker_mouse(true, event),
+                Some(Overlay::Palette) => return self.handle_picker_mouse(false, event),
+                Some(Overlay::Solve) if self.click_solve_tab(event) => return,
+                _ => {}
+            }
             let wheel = match event.kind {
                 MouseEventKind::ScrollDown => Some(true),
                 MouseEventKind::ScrollUp => Some(false),
@@ -1584,6 +1615,78 @@ impl App {
         }
     }
 
+    /// The wheel and left clicks in the search pop-up (`search`) or the command
+    /// palette: the wheel moves the highlight a notch, a click highlights the
+    /// row under it, and a click on the highlighted row runs it.
+    fn handle_picker_mouse(&mut self, search: bool, event: MouseEvent) {
+        let screen = self.layout.screen;
+        let (len, selected) = if search {
+            (self.search_popup.results.len(), self.search_popup.selected)
+        } else {
+            (self.palette.filtered.len(), self.palette.selected)
+        };
+        if len == 0 {
+            return;
+        }
+        let target = match event.kind {
+            MouseEventKind::ScrollDown => Some((selected + MOUSE_SCROLL_LINES).min(len - 1)),
+            MouseEventKind::ScrollUp => Some(selected.saturating_sub(MOUSE_SCROLL_LINES)),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let rows = if search {
+                    crate::widgets::search_popup::result_rows(screen, self.search_popup.regex_error.is_some())
+                } else {
+                    crate::widgets::palette::list_rows(screen)
+                };
+                if !rows.contains((event.column, event.row).into()) {
+                    return;
+                }
+                // The list scrolls so the highlight is the last visible row once past the first screenful.
+                let offset = selected.saturating_sub(usize::from(rows.height).saturating_sub(1));
+                let clicked = offset + usize::from(event.row - rows.y);
+                if clicked >= len {
+                    return;
+                }
+                if clicked == selected {
+                    if search {
+                        self.confirm_search_selection();
+                    } else {
+                        self.confirm_palette();
+                    }
+                    return;
+                }
+                Some(clicked)
+            }
+            _ => None,
+        };
+        if let Some(target) = target {
+            if search {
+                self.search_popup.selected = target;
+                self.search_popup.scroll = 0;
+            } else {
+                self.palette.selected = target;
+            }
+        }
+    }
+
+    /// A left click on the solve results' tab bar switches to that tab.
+    /// Returns whether the event was such a click.
+    fn click_solve_tab(&mut self, event: MouseEvent) -> bool {
+        if !matches!(event.kind, MouseEventKind::Down(MouseButton::Left))
+            || !matches!(self.solver.state, SolveState::Done(_) | SolveState::DoneBoth(_))
+        {
+            return false;
+        }
+        let (row, bounds) = self.layout.solve_tabs;
+        if event.row != row {
+            return false;
+        }
+        let Some(index) = bounds.iter().position(|&(start, end)| event.column >= start && event.column < end) else {
+            return false;
+        };
+        self.switch_solve_tab(SolveTab::ALL[index]);
+        true
+    }
+
     /// The scroll offset of the topmost open overlay, taken in `handle_key`'s
     /// priority order, or `None` when that overlay does not scroll (a prompt,
     /// a picker, a running solve or analysis).
@@ -1607,7 +1710,8 @@ impl App {
         }
     }
 
-    /// Scroll the name list by one step without touching focus.
+    /// Scroll the name list by one wheel notch ([`MOUSE_SCROLL_LINES`] rows, as
+    /// the detail panel does) without touching focus.
     /// `down` controls direction: `true` moves selection down, `false` moves up.
     fn scroll_name_list(&mut self, down: bool) {
         let len = self.name_list_len();
@@ -1616,14 +1720,14 @@ impl App {
         }
         let state = self.active_name_list_state_mut();
         let current = state.selected().unwrap_or(0);
-        let new = if down { (current + 1).min(len - 1) } else { current.saturating_sub(1) };
+        let new = if down { (current + MOUSE_SCROLL_LINES).min(len - 1) } else { current.saturating_sub(MOUSE_SCROLL_LINES) };
         state.select(Some(new));
         self.detail_scroll = 0;
     }
 
     fn handle_mouse_scroll_down(&mut self, over_section_selector: bool, over_name_list: bool, over_detail: bool) {
         if over_section_selector {
-            self.navigate_down();
+            self.step_section(true);
         } else if over_name_list {
             if self.has_name_list() && self.active_name_list_state_mut().selected().is_none() {
                 self.active_name_list_state_mut().select(Some(0));
@@ -1636,7 +1740,7 @@ impl App {
 
     fn handle_mouse_scroll_up(&mut self, over_section_selector: bool, over_name_list: bool, over_detail: bool) {
         if over_section_selector {
-            self.navigate_up();
+            self.step_section(false);
         } else if over_name_list {
             self.scroll_name_list(false);
         } else if over_detail {
@@ -1760,11 +1864,15 @@ impl App {
         }
     }
 
-    /// Re-parse both files after the editor wrote one, so the parsed views match the disk.
+    /// Re-parse the files after the editor wrote one, so the parsed views match
+    /// the disk. The parse and the report build run on the reload worker; the
+    /// result is installed from the event loop's tick.
     fn reload_after_save(&mut self) {
-        match crate::watch::reload_files(&self.file1_path, &self.file2_path) {
-            Ok(parsed) => self.apply_reload(*parsed),
-            Err(error) => self.flash_error(format!("saved, but the model no longer parses: {error}")),
+        self.spawn_reload();
+        self.watch.after_save = true;
+        // The save is the change that triggered this reload: do not reload for it a second time.
+        if self.watch.enabled {
+            self.enable_watch();
         }
     }
 }
@@ -2145,5 +2253,173 @@ mod tests {
         app.handle_key(KeyEvent::from(KeyCode::Enter));
         assert!(app.editor.is_none(), "Enter returns to the parsed view");
         assert_eq!(app.selected_entry_name(), Some(selected.as_str()), "on the entry under the cursor");
+    }
+
+    /// An inspect app whose variable list is long enough to page through.
+    fn app_with_many_variables() -> App {
+        let terms = (0..60).map(|i| format!("v{i}")).collect::<Vec<_>>();
+        let source = format!(
+            "min\nobj: {}\nst\nc1: {} >= 1\nbounds\n{}\nend\n",
+            terms.join(" + "),
+            terms.join(" + "),
+            terms.iter().map(|v| format!("0 <= {v} <= 5")).collect::<Vec<_>>().join("\n")
+        );
+        let mut app = crate::snapshot_tests::inspect_app_from(&source);
+        app.set_section(Section::Variables);
+        app.layout.name_list_height = 12;
+        app.layout.detail_height = 12;
+        app
+    }
+
+    #[test]
+    fn page_keys_move_the_focused_list_by_its_visible_height() {
+        let mut app = app_with_many_variables();
+        assert_eq!(app.focus, Focus::NameList);
+        app.handle_key(KeyEvent::from(KeyCode::PageDown));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(10), "12 rows less the border");
+        app.handle_key(KeyEvent::from(KeyCode::PageDown));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(20));
+        app.handle_key(KeyEvent::from(KeyCode::PageUp));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(10));
+    }
+
+    #[test]
+    fn left_and_right_move_between_the_panels_like_h_and_l() {
+        let mut app = app_with_many_variables();
+        app.handle_key(KeyEvent::from(KeyCode::Right));
+        assert_eq!(app.focus, Focus::Detail, "Right is l");
+        app.handle_key(KeyEvent::from(KeyCode::Left));
+        assert_eq!(app.focus, Focus::NameList, "Left is h");
+    }
+
+    #[test]
+    fn the_wheel_moves_the_list_by_as_many_rows_as_it_scrolls_the_detail() {
+        let mut app = app_with_many_variables();
+        app.layout.name_list = ratatui::layout::Rect::new(0, 0, 30, 12);
+        let mouse = |kind| MouseEvent { kind, column: 5, row: 3, modifiers: KeyModifiers::NONE };
+        let before = app.active_name_list_state_mut().selected().unwrap_or(0);
+        app.handle_mouse(mouse(MouseEventKind::ScrollDown));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(before + MOUSE_SCROLL_LINES));
+        app.handle_mouse(mouse(MouseEventKind::ScrollUp));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(before));
+    }
+
+    /// Draw `app` once at 100x30 so the layout rectangles mouse events need are set.
+    fn draw_once(app: &mut App) {
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).expect("test terminal");
+        terminal.draw(|frame| crate::ui::draw(frame, app)).expect("draws");
+    }
+
+    fn click(column: u16, row: u16) -> MouseEvent {
+        MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column, row, modifiers: KeyModifiers::NONE }
+    }
+
+    #[test]
+    fn the_wheel_and_clicks_drive_the_search_results() {
+        let mut app = app_with_many_variables();
+        app.open_search_popup();
+        draw_once(&mut app);
+        assert!(app.search_popup.results.len() > 6, "the fixture has many entries");
+        app.handle_mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: 20, row: 10, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.search_popup.selected, MOUSE_SCROLL_LINES, "the wheel moves the highlight a notch");
+        let rows = crate::widgets::search_popup::result_rows(app.layout.screen, false);
+        app.handle_mouse(click(rows.x + 2, rows.y + 1));
+        assert_eq!(app.search_popup.selected, 1, "a click highlights the row under it");
+        assert!(app.search_popup.visible, "a first click only highlights");
+        app.handle_mouse(click(rows.x + 2, rows.y + 1));
+        assert!(!app.search_popup.visible, "a click on the highlighted row jumps to it");
+    }
+
+    #[test]
+    fn the_wheel_and_clicks_drive_the_palette() {
+        let mut app = app_with_many_variables();
+        app.palette.visible = true;
+        app.recompute_palette();
+        draw_once(&mut app);
+        app.handle_mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: 40, row: 10, modifiers: KeyModifiers::NONE });
+        assert_eq!(app.palette.selected, MOUSE_SCROLL_LINES);
+        let rows = crate::widgets::palette::list_rows(app.layout.screen);
+        app.handle_mouse(click(rows.x + 2, rows.y));
+        assert_eq!(app.palette.selected, 0, "a click highlights the row under it");
+        assert!(app.palette.visible);
+    }
+
+    #[test]
+    fn clicking_a_solve_tab_switches_to_it() {
+        let mut app = crate::snapshot_tests::solve_comparison_app(SolveTab::Summary);
+        draw_once(&mut app);
+        let (row, bounds) = app.layout.solve_tabs;
+        app.handle_mouse(click(bounds[2].0 + 1, row));
+        assert_eq!(app.solver.view.tab, SolveTab::Constraints);
+        app.handle_mouse(click(bounds[4].0, row));
+        assert_eq!(app.solver.view.tab, SolveTab::Duals);
+        app.handle_mouse(click(bounds[4].0, row + 3));
+        assert_eq!(app.solver.view.tab, SolveTab::Duals, "a click below the tab bar changes nothing");
+    }
+
+    #[test]
+    fn esc_in_the_list_clears_a_filter_and_never_parks_focus_on_the_tab_bar() {
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::INFEASIBLE_LP);
+        app.set_section(Section::Constraints);
+        app.focus = Focus::NameList;
+        app.set_filter(DiffFilter::Modified);
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(app.filter, DiffFilter::All, "Esc clears the filter");
+        assert_eq!(app.focus, Focus::NameList);
+
+        let section = app.active_section;
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(app.focus, Focus::NameList, "with no filter Esc does nothing");
+        app.handle_key(KeyEvent::from(KeyCode::Char('j')));
+        assert_eq!(app.active_section, section, "so a following j moves the list, not the section");
+    }
+
+    #[test]
+    fn esc_in_the_detail_returns_to_the_list() {
+        let mut app = app_with_many_variables();
+        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.focus, Focus::Detail);
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(app.focus, Focus::NameList);
+    }
+
+    #[test]
+    fn the_tab_bar_moves_sideways_with_the_arrows_and_down_enters_the_content() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        assert_eq!(app.focus, Focus::SectionSelector, "a fresh app starts on the tab bar");
+        assert_eq!(app.active_section, Section::Summary);
+        app.handle_key(KeyEvent::from(KeyCode::Right));
+        assert_eq!(app.active_section, Section::Variables, "Right is the next tab");
+        app.handle_key(KeyEvent::from(KeyCode::Left));
+        assert_eq!(app.active_section, Section::Summary, "Left is the previous tab");
+        app.handle_key(KeyEvent::from(KeyCode::Char('k')));
+        assert_eq!(app.active_section, Section::Summary, "vertical keys do not drive the tab bar");
+        app.handle_key(KeyEvent::from(KeyCode::Char('j')));
+        assert_eq!(app.focus, Focus::Detail, "j enters the summary below the tab bar");
+        assert_eq!(app.active_section, Section::Summary);
+    }
+
+    #[test]
+    fn the_wheel_over_the_tab_bar_steps_sections_whatever_has_focus() {
+        let mut app = app_with_many_variables();
+        app.layout.section_selector = ratatui::layout::Rect::new(0, 0, 80, 1);
+        app.focus = Focus::NameList;
+        let mouse = |kind| MouseEvent { kind, column: 5, row: 0, modifiers: KeyModifiers::NONE };
+        app.handle_mouse(mouse(MouseEventKind::ScrollDown));
+        assert_eq!(app.active_section, Section::Constraints);
+        app.handle_mouse(mouse(MouseEventKind::ScrollUp));
+        assert_eq!(app.active_section, Section::Variables);
+    }
+
+    #[cfg(not(feature = "editor"))]
+    #[test]
+    fn v_without_the_editor_says_so_instead_of_doing_nothing() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        app.handle_key(KeyEvent::from(KeyCode::Char('v')));
+        assert!(app.yank.message.contains("--features editor"), "{:?}", app.yank.message);
+        assert_eq!(app.yank.level, crate::app::FlashLevel::Warn);
+        app.yank.clear();
+        app.handle_key(KeyEvent::from(KeyCode::Char('V')));
+        assert!(app.yank.message.contains("not built in"));
     }
 }
