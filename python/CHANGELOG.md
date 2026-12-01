@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.0](https://github.com/dandxy89/lp_parser_rs/compare/parse_lp-v4.2.0...parse_lp-v4.3.0) (2026-12-01)
+
+
+### Features
+
+* **analysis:** static MIP structure diagnostics ([2827428](https://github.com/dandxy89/lp_parser_rs/commit/282742835d7bdf78017dc86f953df566050e04fc))
+
 ## [4.2.0](https://github.com/dandxy89/lp_parser_rs/compare/parse_lp-v4.1.1...parse_lp-v4.2.0) (2026-11-21)
 
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.2.0](https://github.com/dandxy89/lp_parser_rs/compare/lp_parser_rs-v5.1.0...lp_parser_rs-v5.2.0) (2026-12-01)
+
+
+### Features
+
+* **analysis:** static MIP structure diagnostics ([2827428](https://github.com/dandxy89/lp_parser_rs/commit/282742835d7bdf78017dc86f953df566050e04fc))
+* **cli:** expose diagnostics and lp-highs file subcommands ([fd92327](https://github.com/dandxy89/lp_parser_rs/commit/fd92327fcfa7187e9e6755a15fb06426520408e1))
+* **config:** layered TOML settings for the CLI, LSP and TUI ([1a2a899](https://github.com/dandxy89/lp_parser_rs/commit/1a2a899e00320c99a5de96b255e446729383a856))
+
 ## [5.1.0](https://github.com/dandxy89/lp_parser_rs/compare/lp_parser_rs-v5.0.4...lp_parser_rs-v5.1.0) (2026-11-21)
 
 
