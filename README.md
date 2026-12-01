@@ -118,7 +118,47 @@ Every subcommand reads LP or MPS input, choosing the parser by file extension (`
 | ---------------------------------- | -------------------------------------- |
 | `-v`, `--verbose`                  | Print progress details to stderr       |
 | `-q`, `--quiet`                    | Suppress non-essential output          |
+| `--no-config`                      | Read no configuration file (see below) |
 | `-h`, `--help` / `-V`, `--version` | Print help / version                   |
+
+### Configuration file
+
+`lp_parser`, `lp_diff`, `lp-lsp` and `lp-highs` share one TOML configuration file, so a repository can pin its thresholds once. Settings come from, lowest precedence first:
+
+1. built-in defaults;
+2. the user file, `$XDG_CONFIG_HOME/lp/config.toml`, else `~/.config/lp/config.toml` (the same path on macOS and Linux; on Windows `%USERPROFILE%\.config\lp\config.toml` is used when `HOME` is unset, which is best effort and untested);
+3. the repository file `.lp.toml`: the nearest one found by walking up from the model file's directory (the working directory when there is no file) to the first directory containing `.git`, or the filesystem root. Only the nearest file is read;
+4. command-line flags (the language server: the client's `lp.*` settings).
+
+Files merge key by key, so a `.lp.toml` that sets one key leaves the user file's other keys in force. `LP_CONFIG=/path/to/file.toml` loads exactly that file in place of 2 and 3 (it must exist), and `--no-config` (also on `lp_diff` and `lp-highs`) reads none. A missing file is fine; an unreadable one, invalid TOML or an invalid value is an error naming the file, the key and the value. An unknown key is a warning on stderr (silenced by `--quiet`) naming the key and the file. `lp_parser analyze`, `diagnostics`, `diff` and `config` read configuration; `parse`, `info`, `convert` and `solve` do not.
+
+```toml
+# .lp.toml at the repository root
+[diagnostics]
+disabled = ["singleton-row"]   # hide a code
+big_m_min_ratio = 3.0          # only report big-M values 3x looser than needed
+
+[diff]
+abs_tol = 1e-9
+rename = [["\\[\\d+\\]", "[i]"]]
+```
+
+| Section | Keys |
+| --- | --- |
+| `[diagnostics]` | `min_severity`, `disabled`, `heuristics`, `large_coefficient_threshold`, `small_coefficient_threshold`, `large_rhs_threshold`, `coefficient_ratio_threshold`, `rhs_coefficient_ratio_threshold`, `feasibility_tolerance`, `equality_tolerance`, `big_m_min_ratio`, `integrality_tolerance`, `propagation_rounds`, `max_per_code` |
+| `[solver]` | `helper_path`, `time_limit`, `probe_time_limit`, `options_file`, and a `[solver.options]` table of HiGHS options |
+| `[tui]` | `theme`, `ascii`, `reduce_motion` |
+| `[diff]` | `abs_tol`, `rel_tol`, `rename` (a list of `[pattern, replacement]` pairs; a later layer's list replaces an earlier one's) |
+
+Keys are `snake_case` in TOML. The diagnostics keys are the language server's `lp.analysis.*` settings in `camelCase` (`big_m_min_ratio` is `bigMMinRatio`), and `heuristics`, `disabled` (as `severityOverrides` entries set to `off`) and `helper_path` / `time_limit` (as `lp.solver.path` / `timeLimit`) map the same way. `min_severity` applies to `lp_parser diagnostics` and to the counts in `lp_diff --summary`: the server publishes every severity. A flag always beats a file, but a boolean switch such as `--ascii` can only turn a setting on; `--no-config` is the way back. `helper_path` and `options_file` are read from the user file or `LP_CONFIG` only: a `.lp.toml` that named a program to run, or a file for the solver to read, would let a cloned repository choose it, so there they are ignored with a warning. A `.lp.toml` may set only plain numeric and enum `[solver.options]` (`time_limit`, `mip_rel_gap`, `mip_abs_gap`, `mip_max_nodes`, `threads`, `presolve`, `random_seed` and similar); any other option in a repository file is ignored with a warning. `lp-highs` also never applies an option that names a file or the solver log (`*_file`, `write_*`, `read_*`, `log_file`, `output_flag`), whichever file or flag supplies it, and warns. A repository can still set `time_limit`, so a model checked out from an untrusted repository can ask for a long solve: pass `--time-limit` to override it, or `--no-config`. `probe_time_limit` is read by `lp-highs` only; the language server's `lp/probe` caps `lp.solver.timeLimit` at 30 s. Relative `options_file` and `helper_path` values are resolved against the file that holds them. A fully commented starter file with every key and its default is [`rust/src/config/example.toml`](rust/src/config/example.toml); a test keeps it loadable and complete.
+
+```bash
+lp_parser config --model model.lp           # effective settings, and the file each came from
+lp_parser config --format json --pretty     # the same, for scripts
+lp_parser config path --model model.lp      # which files would be read, and whether they exist
+lp_parser config init --repo                # write a commented .lp.toml at the repository root
+lp_parser config init --user                # write the user file; neither form overwrites a file
+```
 
 ### `parse`: display file structure
 

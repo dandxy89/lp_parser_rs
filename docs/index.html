@@ -296,6 +296,12 @@ lp_parser diff old.lp new.lp --rename <span class="g">'\[\d+\]$'</span> <span cl
 <pre><code>lp_parser convert problem.lp --format lp --precision 4 --compact
 lp_parser convert problem.lp --format csv --output ./out</code></pre>
 
+    <h3>config: one settings file for every tool</h3>
+    <p>A repository <code>.lp.toml</code> (and a user file at <code>~/.config/lp/config.toml</code>) sets diagnostic thresholds, disabled codes, diff tolerances, TUI display and solver limits for <code>lp_parser</code>, <code>lp_diff</code>, <code>lp-lsp</code> and <code>lp-highs</code>. Files merge key by key, flags beat files, and <code>--no-config</code> reads none.</p>
+<pre><code>lp_parser config --model problem.lp     # effective settings and where each came from
+lp_parser config init --repo            # write a commented .lp.toml; never overwrites</code></pre>
+    <p><a href="https://github.com/dandxy89/lp_parser_rs/blob/main/README.md#configuration-file">Configuration file reference</a></p>
+
     <h3>solve: run an external solver</h3>
     <p>Solves with CBC (default) or GLPK, which must be on your <code>PATH</code> (<code>-s/--solver</code>). Multiple objectives, strict inequalities, quadratic terms, and indicator or general constraints are errors; SOS constraints are dropped with a warning.</p>
 <pre><code>lp_parser solve problem.lp --solver glpk --format json --pretty</code></pre>
