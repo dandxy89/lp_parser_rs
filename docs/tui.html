@@ -540,6 +540,21 @@ time_limit = 300</code></pre>
     <p>For a worked example that uses it alongside the static findings, see
       <a href="tuning-mip.html">Tuning MIP models</a>.</p>
 
+    <figure>
+      <video class="demo" width="1440" height="810" loop muted playsinline controls preload="none"
+             poster="assets/mip-demo-poster.jpg" aria-label="A 67 second captioned tour of lp_diff on a unit-commitment model: findings in the source editor, the Tighten M quick fix, the root probe and the capped profile sweep.">
+        <source src="assets/mip-demo.webm" type="video/webm">
+        <source src="assets/mip-demo.mp4" type="video/mp4">
+        <picture>
+          <source srcset="assets/mip-demo.webp" type="image/webp">
+          <img src="assets/mip-demo.gif" width="960" height="540" alt="A captioned tour of lp_diff on a unit-commitment model: findings in the source editor, the Tighten M quick fix, the root probe and the capped profile sweep." loading="lazy">
+        </picture>
+      </video>
+      <figcaption>A 67 second tour with captions. The MIP findings appear in the <kbd>v</kbd> source editor (built with
+        the <code>editor</code> feature), not in the <kbd>D</kbd> pane. The probe's weak-bound reading comes from a
+        second, larger fixture because HiGHS closes the gap on the small one.</figcaption>
+    </figure>
+
     <div class="note"><b>A ray, an IIS and ranging are all LP concepts</b>, resting on a basis a MIP does not have. Each
       pane relaxes integrality first and reports how many columns it relaxed, so a MIP still gets an answer and you know
       which model the answer is about.</div>
