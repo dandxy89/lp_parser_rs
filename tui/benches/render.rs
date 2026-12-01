@@ -258,5 +258,65 @@ fn bench_sort(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_detail, bench_overlays, bench_sort);
-criterion_main!(benches);
+/// A model of about `vars` variables and `cons` constraints (200,000 and
+/// 100,000 make a file of about 20 MB), in the shape of a generated planning model.
+fn big_model(vars: u32, cons: u32) -> String {
+    let mut text = String::from("Minimize\n obj: ");
+    let stride = (vars / 2_000).max(1);
+    for i in (0..vars).step_by(stride as usize) {
+        let sep = if i == 0 { "" } else { " + " };
+        write!(text, "{sep}{} x_{i:07}", i % 13 + 1).expect("writing to a String cannot fail");
+    }
+    text.push_str("\nSubject To\n");
+    for c in 0..cons {
+        write!(text, " cap_region{:02}_plant{c:07}: ", c % 50).expect("writing to a String cannot fail");
+        for term in 0..8_u32 {
+            let sep = if term == 0 { "" } else { " + " };
+            let var = c.wrapping_mul(2_654_435_761).wrapping_add(term * 7_919) % vars;
+            write!(text, "{sep}{} x_{var:07}", (c + term) % 99 + 1).expect("writing to a String cannot fail");
+        }
+        writeln!(text, " <= {}", c % 1000 + 1).expect("writing to a String cannot fail");
+    }
+    text.push_str("Bounds\n");
+    for i in 0..vars {
+        writeln!(text, " 0 <= x_{i:07} <= {}", 100 + i % 7).expect("writing to a String cannot fail");
+    }
+    text.push_str("End\n");
+    text
+}
+
+/// Reloading a 20 MB model in inspect mode: the worker's share (parse, and any
+/// report it builds) against the share that blocks the UI thread.
+fn bench_reload(c: &mut Criterion) {
+    let text = big_model(200_000, 100_000);
+    let dir = std::env::temp_dir().join(format!("lp_diff_bench_reload_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir must be creatable");
+    let path = dir.join("model.lp");
+    std::fs::write(&path, &text).expect("bench model must be writable");
+
+    let mut group = c.benchmark_group("reload");
+    group.sample_size(10);
+    group.measurement_time(std::time::Duration::from_secs(15));
+    group.bench_function("inspect_20mb_worker", |b| {
+        b.iter(|| {
+            watch::reload_files(black_box(&path), black_box(&path), state::AppMode::Inspect, &DiffOptions::default())
+                .expect("the model reloads")
+        });
+    });
+    group.bench_function("inspect_20mb_ui_thread", |b| {
+        b.iter_batched(
+            || {
+                (
+                    inspect_app(&text),
+                    *watch::reload_files(&path, &path, state::AppMode::Inspect, &DiffOptions::default()).expect("the model reloads"),
+                )
+            },
+            |(mut app, reloaded)| app.install_reload(reloaded),
+            criterion::BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+    std::fs::remove_dir_all(&dir).expect("temp dir must be removable");
+}
+
+criterion_group!(benches, bench_detail, bench_overlays, bench_sort, bench_reload);

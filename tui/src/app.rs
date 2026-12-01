@@ -230,7 +230,7 @@ pub struct SolverSession {
     pub key: String,
     /// Completed solves kept across overlay closes, newest last. Never
     /// invalidated piecemeal: an input change reloads the files, which
-    /// replaces the whole session (see `apply_reload`), and any edit that does
+    /// replaces the whole session (see `install_reload`), and any edit that does
     /// not reload (a what-if RHS) produces a different key.
     ///
     /// ponytail: linear scan over at most `SOLVE_CACHE_CAPACITY` entries; make
@@ -1050,11 +1050,11 @@ impl App {
     }
 
     /// Rebuild the diff report from the stored problems with the current
-    /// `diff_options`, then refresh every report-derived cache.
+    /// `diff_options` on this thread, then refresh every report-derived cache.
     ///
-    /// Self-contained on purpose: the single rebuild path shared by live
-    /// tolerance changes and watch reloads (`poll_watch` re-parses, replaces
-    /// `problem1`/`problem2`/line maps, then calls this).
+    /// The app itself rebuilds on a worker (`rebuild_for_tolerance`,
+    /// `spawn_reload`); this is the synchronous form the tests use.
+    #[cfg(test)]
     pub fn rebuild_report(&mut self) {
         self.rebuild_report_inner(true);
     }
@@ -1728,30 +1728,39 @@ impl App {
     /// re-arms automatically on the tick after the result is applied, so a
     /// change made during the parse is still picked up.
     pub fn poll_watch(&mut self) {
-        if !self.watch.enabled {
+        // An editor save reloads through the same worker, watch mode or not.
+        if !self.watch.enabled && self.watch.receive.is_none() {
             return;
         }
 
         if let Some(receive) = &self.watch.receive {
+            let after_save = self.watch.after_save;
             match receive.try_recv() {
-                Ok(Ok(parsed)) => {
+                Ok(Ok(reloaded)) => {
                     self.watch.receive = None;
+                    self.watch.after_save = false;
                     #[cfg(feature = "editor")]
                     if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
                         // The buffer is newer than the disk: keep it, and the old model.
                         self.flash_warn("file changed on disk; unsaved editor changes kept (reload skipped)");
                         return;
                     }
-                    self.apply_reload(*parsed);
+                    self.install_reload(*reloaded);
                 }
                 Ok(Err(error)) => {
                     // Keep the old report; the watcher retries on the next change.
                     self.watch.receive = None;
-                    self.flash_error(format!("reload failed: {error}"));
+                    self.watch.after_save = false;
+                    self.flash_error(if after_save {
+                        format!("saved, but the model no longer parses: {error}")
+                    } else {
+                        format!("reload failed: {error}")
+                    });
                 }
                 Err(mpsc::TryRecvError::Empty) => {} // still parsing
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.watch.receive = None;
+                    self.watch.after_save = false;
                     self.flash_error(format!("reload failed: {}", crate::disconnected("parse")));
                 }
             }
@@ -1771,19 +1780,20 @@ impl App {
         }
     }
 
-    /// Spawn a background thread that re-parses both files, mirroring the
-    /// `spawn_solver` mpsc pattern so the UI stays responsive.
-    fn spawn_reload(&mut self) {
-        debug_assert!(self.watch.enabled, "spawn_reload called while watch mode is disabled");
-        debug_assert!(self.watch.receive.is_none(), "spawn_reload called while a reload is already in flight");
-
+    /// Spawn a background thread that re-parses the files and builds the
+    /// report, mirroring the `spawn_solver` mpsc pattern so the UI stays
+    /// responsive. A reload still in flight is superseded: its receiver is
+    /// dropped, so its result is never installed.
+    pub(crate) fn spawn_reload(&mut self) {
         let path1 = self.file1_path.clone();
         let path2 = self.file2_path.clone();
+        let (mode, options) = (self.mode, self.diff_options.clone());
         let (sender, receiver) = mpsc::channel();
         self.watch.receive = Some(receiver);
+        self.watch.after_save = false;
 
         std::thread::spawn(move || {
-            let outcome = crate::watch::reload_files(&path1, &path2);
+            let outcome = crate::watch::reload_files(&path1, &path2, mode, &options);
             // The receiver is dropped if the app quit, so a failed send is
             // expected and deliberately silent: stderr is the alternate screen
             // ratatui is drawing into, and printing there garbles the frame.
@@ -1791,26 +1801,61 @@ impl App {
         });
     }
 
-    /// Apply a completed reload on the main thread: replace the problems and
-    /// derived inputs, rebuild the diff report, and reset the solver session
-    /// (stale solve results and diagnoses would be misleading; old `Arc`s held
-    /// by finished solver threads are harmless).
-    pub(crate) fn apply_reload(&mut self, parsed: (ParsedFile, ParsedFile)) {
-        let ((problem1, analysis1, line_map1, raw_text1), (problem2, analysis2, line_map2, raw_text2)) = parsed;
+    /// Install a finished reload on the main thread: swap in the problems and
+    /// the report the worker built, and reset what described the old models.
+    /// Only caches are rebuilt here, not the report.
+    pub(crate) fn install_reload(&mut self, reloaded: crate::watch::Reloaded) {
+        let crate::watch::Reloaded { first, second, report, abs_tol, rel_tol } = reloaded;
+        // Inspect mode has the one file, on both sides.
+        self.set_files(first, second);
+        let selected_name = self.selected_entry_name().map(str::to_owned);
+        self.report = report;
+        self.install_report(true, selected_name.as_deref());
+        self.reset_after_reload();
+        // The user cycled a tolerance while the worker ran: the report is stale.
+        if self.mode == AppMode::Diff
+            && (abs_tol.to_bits() != self.diff_options.abs_tol.to_bits() || rel_tol.to_bits() != self.diff_options.rel_tol.to_bits())
+        {
+            self.rebuild_for_tolerance();
+        }
+    }
 
+    /// Replace the models and their derived inputs with freshly parsed files.
+    /// `second` is `None` when file 2 is file 1 (inspect mode).
+    fn set_files(&mut self, first: ParsedFile, second: Option<ParsedFile>) {
+        let (problem1, analysis1, line_map1, raw_text1) = first;
         self.problem1 = Arc::new(problem1);
-        self.problem2 = Arc::new(problem2);
         self.line_map1 = line_map1;
-        self.line_map2 = line_map2;
         self.raw_text1 = raw_text1.into();
-        self.raw_text2 = raw_text2.into();
-
-        // rebuild_report sources the analyses from the current report, so the
-        // fresh ones must be installed first.
         self.report.analysis1 = analysis1;
-        self.report.analysis2 = analysis2;
-        self.rebuild_report();
+        if let Some((problem2, analysis2, line_map2, raw_text2)) = second {
+            self.problem2 = Arc::new(problem2);
+            self.line_map2 = line_map2;
+            self.raw_text2 = raw_text2.into();
+            self.report.analysis2 = analysis2;
+        } else {
+            self.problem2 = Arc::clone(&self.problem1);
+            self.line_map2 = self.line_map1.clone();
+            self.raw_text2 = Arc::clone(&self.raw_text1);
+            self.report.analysis2 = self.report.analysis1.clone();
+        }
+    }
 
+    /// Apply parsed files on the main thread, building the report here. The
+    /// worker path ([`App::install_reload`]) is what the UI uses; this is the
+    /// synchronous equivalent for callers that already hold parsed files.
+    #[cfg(test)]
+    pub(crate) fn apply_reload(&mut self, parsed: (ParsedFile, ParsedFile)) {
+        let (first, second) = parsed;
+        self.set_files(first, Some(second));
+        self.rebuild_report();
+        self.reset_after_reload();
+    }
+
+    /// Reset the solver session and everything computed from the old models
+    /// after a reload: stale solve results and diagnoses would be misleading;
+    /// old `Arc`s held by finished solver threads are harmless.
+    fn reset_after_reload(&mut self) {
         // Interrupt a running solve before the session goes, and carry its
         // cancel flag over: the worker still holds a clone until it exits, and
         // that is what keeps a new solve from starting alongside it.
@@ -2409,6 +2454,71 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(app.diagnostics.is_some(), "the finished pane is installed");
+    }
+
+    /// A scratch directory holding `files`, removed by the caller.
+    fn scratch_files(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("lp_diff_{tag}_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).expect("scratch file");
+        }
+        dir
+    }
+
+    /// Run the reload worker to completion through `poll_watch`.
+    fn finish_reload(app: &mut App) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
+        while app.watch.receive.is_some() {
+            assert!(Instant::now() < deadline, "the reload worker never finished");
+            app.poll_watch();
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn inspect_mode_reloads_the_one_file_once_and_builds_the_report_off_thread() {
+        let dir = scratch_files("reload_inspect", &[("m.lp", crate::snapshot_tests::BASE_LP)]);
+        let path = dir.join("m.lp");
+        let reloaded = crate::watch::reload_files(&path, &path, AppMode::Inspect, &DiffOptions::default()).expect("the model reloads");
+        assert!(reloaded.second.is_none(), "inspect mode parses the file once, not once per side");
+        assert_eq!(reloaded.report.constraints.entries.len(), 2, "the worker built the report");
+
+        let mut app = crate::snapshot_tests::inspect_app_from("min\nobj: x\nst\nc9: x >= 1\nend\n");
+        app.file1_path = path.clone();
+        app.file2_path = path;
+        app.install_reload(*reloaded);
+        assert_eq!(app.report.constraints.entries.len(), 2, "the installed report is the worker's");
+        assert!(Arc::ptr_eq(&app.problem1, &app.problem2), "both sides share the one parse");
+        std::fs::remove_dir_all(dir).expect("scratch dir removed");
+    }
+
+    #[test]
+    fn a_save_reloads_through_the_worker_even_without_watch() {
+        let changed = crate::snapshot_tests::BASE_LP.replace("c1: x + y >= 2", "c1: x + y >= 7");
+        let dir = scratch_files("reload_save", &[("a.lp", crate::snapshot_tests::BASE_LP), ("b.lp", &changed)]);
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
+        app.file1_path = dir.join("a.lp");
+        app.file2_path = dir.join("b.lp");
+        assert!(!app.watch.enabled, "no --watch");
+        app.spawn_reload();
+        assert!(app.is_animating(), "ticks keep polling while the worker runs");
+        finish_reload(&mut app);
+        assert_eq!(app.report.constraints.counts.modified, 1, "the changed file is now what the report compares");
+        std::fs::remove_dir_all(dir).expect("scratch dir removed");
+    }
+
+    #[test]
+    fn a_tolerance_cycled_during_a_reload_rebuilds_the_installed_report() {
+        let dir = scratch_files("reload_tol", &[("a.lp", crate::snapshot_tests::BASE_LP), ("b.lp", crate::snapshot_tests::BASE_LP)]);
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::BASE_LP);
+        app.file1_path = dir.join("a.lp");
+        app.file2_path = dir.join("b.lp");
+        app.spawn_reload();
+        app.diff_options.rel_tol = 0.5; // the user presses `T` while the worker parses
+        finish_reload(&mut app);
+        assert!(app.report_job.is_some(), "the report built under the old tolerance is rebuilt under the new one");
+        std::fs::remove_dir_all(dir).expect("scratch dir removed");
     }
 
     #[test]

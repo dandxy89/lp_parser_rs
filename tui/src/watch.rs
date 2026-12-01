@@ -3,18 +3,35 @@
 //! Generators often write LP files in chunks, so a single mtime change is not a
 //! safe reload trigger. [`WatchState`] is a pure debounce state machine: a change
 //! is only reported once the new mtimes have been observed identically on two
-//! consecutive polls. Parsing happens on a background thread (see
-//! `App::poll_watch`) so the UI never blocks.
+//! consecutive polls. Parsing and the report build happen on a background
+//! thread (see `App::poll_watch`) so the UI never blocks; the same worker
+//! serves a save from the editor.
 
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::SystemTime;
 
+use crate::diff_model::{DiffInput, DiffOptions, LpDiffReport, build_diff_report};
 use crate::parse::{ParsedFile, parse_file};
+use crate::state::AppMode;
 
-/// Result of a background reload: both files re-parsed, or a user-facing error.
-/// In inspect mode both paths are the one input file.
-pub type ReloadOutcome = Result<Box<(ParsedFile, ParsedFile)>, String>;
+/// A finished background reload: the re-parsed files and the report built from
+/// them, so the UI thread only installs it.
+pub struct Reloaded {
+    /// File 1, parsed.
+    pub first: ParsedFile,
+    /// File 2, parsed; `None` in inspect mode, where it is file 1.
+    pub second: Option<ParsedFile>,
+    /// The report for these files under the tolerances below.
+    pub report: LpDiffReport,
+    /// The tolerances the report was built with: if the user cycled them while
+    /// the worker ran, the installed report is rebuilt.
+    pub abs_tol: f64,
+    pub rel_tol: f64,
+}
+
+/// Result of a background reload, or a user-facing error.
+pub type ReloadOutcome = Result<Box<Reloaded>, String>;
 
 /// Watch-mode session state held on `App`.
 pub struct WatchSession {
@@ -29,12 +46,15 @@ pub struct WatchSession {
     /// keeping `--watch` at ~8 `stat()` calls/sec instead of ~40. The debounce
     /// needs two stable observations, so reload latency stays under a second.
     pub ticks: u8,
+    /// Whether the reload in flight was started by an editor save, which words
+    /// a failure differently from a watched change.
+    pub after_save: bool,
 }
 
 impl WatchSession {
     /// A disabled session (the default when `--watch` is not given).
     pub const fn disabled() -> Self {
-        Self { enabled: false, state: WatchState::new(None, None), receive: None, ticks: 0 }
+        Self { enabled: false, state: WatchState::new(None, None), receive: None, ticks: 0, after_save: false }
     }
 
     /// Whether a background reload parse is currently in flight.
@@ -105,23 +125,22 @@ pub fn read_mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
 }
 
-/// Re-parse both input files. Runs on a background thread; never panics the
-/// caller — parse failures and vanished files surface as `Err(message)`.
-pub fn reload_files(path1: &Path, path2: &Path) -> ReloadOutcome {
+/// Re-parse the input files and build the report. Runs on a background
+/// thread; never panics the caller — parse failures and vanished files surface
+/// as `Err(message)`.
+///
+/// In inspect mode the one file is parsed once, not once per side.
+pub fn reload_files(path1: &Path, path2: &Path, mode: AppMode, options: &DiffOptions) -> ReloadOutcome {
     // Guard against a file vanishing between the mtime poll and the parse:
     // `parse_file` debug-asserts existence, and a mid-write delete must surface
     // as a failed reload rather than a panic.
-    for path in [path1, path2] {
+    let inspect = mode == AppMode::Inspect;
+    let wanted = [path1, path2];
+    for path in &wanted[..if inspect { 1 } else { 2 }] {
         if !path.exists() {
             return Err(format!("file not found: '{}'", path.display()));
         }
     }
-
-    let (result1, result2) = std::thread::scope(|scope| {
-        let handle1 = scope.spawn(|| parse_file(path1));
-        let handle2 = scope.spawn(|| parse_file(path2));
-        (handle1.join(), handle2.join())
-    });
 
     let unpack = |result: std::thread::Result<Result<ParsedFile, Box<dyn std::error::Error + Send + Sync>>>,
                   path: &Path|
@@ -133,9 +152,32 @@ pub fn reload_files(path1: &Path, path2: &Path) -> ReloadOutcome {
         }
     };
 
-    let parsed1 = unpack(result1, path1)?;
-    let parsed2 = unpack(result2, path2)?;
-    Ok(Box::new((parsed1, parsed2)))
+    let (file1, file2) = (path1.display().to_string(), path2.display().to_string());
+    if inspect {
+        let first = unpack(std::thread::scope(|scope| scope.spawn(|| parse_file(path1)).join()), path1)?;
+        let report = crate::inspect_model::build_inspect_report(&file1, &first.0, &first.2, first.1.clone());
+        return Ok(Box::new(Reloaded { first, second: None, report, abs_tol: options.abs_tol, rel_tol: options.rel_tol }));
+    }
+
+    let (result1, result2) = std::thread::scope(|scope| {
+        let handle1 = scope.spawn(|| parse_file(path1));
+        let handle2 = scope.spawn(|| parse_file(path2));
+        (handle1.join(), handle2.join())
+    });
+    let first = unpack(result1, path1)?;
+    let second = unpack(result2, path2)?;
+    let report = build_diff_report(&DiffInput {
+        file1: &file1,
+        file2: &file2,
+        p1: &first.0,
+        p2: &second.0,
+        line_map1: &first.2,
+        line_map2: &second.2,
+        analysis1: first.1.clone(),
+        analysis2: second.1.clone(),
+        options: options.clone(),
+    });
+    Ok(Box::new(Reloaded { first, second: Some(second), report, abs_tol: options.abs_tol, rel_tol: options.rel_tol }))
 }
 
 #[cfg(test)]

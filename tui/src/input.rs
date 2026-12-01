@@ -1864,11 +1864,15 @@ impl App {
         }
     }
 
-    /// Re-parse both files after the editor wrote one, so the parsed views match the disk.
+    /// Re-parse the files after the editor wrote one, so the parsed views match
+    /// the disk. The parse and the report build run on the reload worker; the
+    /// result is installed from the event loop's tick.
     fn reload_after_save(&mut self) {
-        match crate::watch::reload_files(&self.file1_path, &self.file2_path) {
-            Ok(parsed) => self.apply_reload(*parsed),
-            Err(error) => self.flash_error(format!("saved, but the model no longer parses: {error}")),
+        self.spawn_reload();
+        self.watch.after_save = true;
+        // The save is the change that triggered this reload: do not reload for it a second time.
+        if self.watch.enabled {
+            self.enable_watch();
         }
     }
 }
