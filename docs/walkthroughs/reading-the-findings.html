@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading the MIP findings: census and every big-M code · lp_parser_rs</title>
+<meta name="description" content="What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html">
+<meta property="og:title" content="Reading the MIP findings: census and every big-M code">
+<meta property="og:description" content="What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Reading the MIP findings: census and every big-M code">
+<meta name="twitter:description" content="What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html#article",
+      "headline": "Reading the MIP findings: census and every big-M code",
+      "description": "What the MIP structure census and each static finding (big-m-loose, big-m-unbounded, big-m-integrality-leak, weak-aggregated-link, binary-fixed-by-propagation, row-redundant-after-propagation, wide-integer-domain) mean, with real output.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "Reading the findings", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 1 *\</p>
+      <h1>Reading the findings,<span class="line2">census and every code.</span></h1>
+      <p class="sub">A thirty-line unit-commitment model with one of each finding, the real output, and for every code what it means mathematically and what to do about it. Static findings say what is loose, not what costs the time.</p>
+    </div>
+    <pre tabindex="0" aria-label="The command behind this page"><code>lp_parser diagnostics uc_census.lp --category performance
+
+# machine-readable, one code only
+lp_parser diagnostics uc_census.lp --format json --code big-m-loose</code></pre>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Run it</p>
+    <h2>The census and the findings in one run</h2>
+
+    <p class="lead">One command lists every MIP finding and ends with a census of the model. The fixture
+      <a href="models/uc_census.lp" download>uc_census.lp</a> is thirty lines and contains one of each finding, so you can see them side by side.
+      A real model gives the same shape with the counts in the hundreds or thousands.</p>
+<pre tabindex="0" aria-label="The fixture uc_census.lp"><code>\ uc_census.lp: one of each finding the static checks raise
+Minimize
+ cost: 30 p_1 + 32 p_2 + 35 p_3 + 500 u_1 + 450 u_2 + 400 u_3 + 20 s_2 + 2 batch
+  + 3 r_1 + 4 r_2 + 5 v + 2 up + 2 down + 6 w + 7 pilot + 8 y + 8 y2 + 9 z
+Subject To
+ demand: p_1 + p_2 + p_3 &gt;= 450
+ cap_1: p_1 - 2000 u_1 &lt;= 0
+ cap_2: p_2 - 2000 u_2 &lt;= 0
+ cap_3: p_3 - 200 u_3 &lt;= 0
+ plant: p_1 + p_2 + p_3 - 1000 v &lt;= 0
+ start_2: s_2 - u_2 + u_1 &gt;= 0
+ crews: batch - 3 s_2 &gt;= 0
+ res_req: r_1 + r_2 &gt;= 40
+ res_cap: r_1 + r_2 &lt;= 100
+ res_loose: r_1 + 2 r_2 &lt;= 300
+ swing: up - down - 5000 w &lt;= 0
+ track: up - down - p_1 = -50
+ pilot_link: pilot - 10000000 z &lt;= 0
+ pilot_min: pilot &gt;= 0.5
+ must_run: 2 y + 2 y2 &gt;= 4
+Bounds
+ 0 &lt;= p_1 &lt;= 300
+ 0 &lt;= p_2 &lt;= 250
+ 0 &lt;= p_3 &lt;= 200
+ 0 &lt;= pilot &lt;= 1
+Generals
+ batch
+Binary
+ u_1 u_2 u_3 s_2 v w y y2 z
+End</code></pre>
+    <p>Run only the performance category (the MIP codes). The <code>why:</code> and <code>related:</code> lines of each
+      finding are filtered out here to save space; run it without the <code>grep</code> to read them.</p>
+<pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_census.lp, performance category"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --category performance | grep -Ev '^    (why|related):'</span>
+<span class="warn">[WARNING]</span> big-m-unbounded (proven, performance): Big-M row 'swing' uses M = 5000 but 'up' has no finite upper bound, so M cannot be checked
+    subject: Constraint 'swing' (variable 'w')
+<span class="warn">[WARNING]</span> big-m-integrality-leak (heuristic, performance): Big-M row 'pilot_link': M = 10000000 times the integrality tolerance 1.0000e-6 is 10, above its smallest meaningful quantity 1
+    subject: Constraint 'pilot_link' (variable 'z')
+<span class="ok">    suggest: change the coefficient of 'z' from -10000000 to -1</span>
+<span class="hdr">[INFO]</span> mip-structure-summary (proven, performance): MIP structure: 9 binary and 1 general integer variables; 15 rows (4 variable upper bound, 2 big-M, 9 other)
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_1' uses M = 2000 but the bounds only need 300 (6.7x tighter)
+    subject: Constraint 'cap_1' (variable 'u_1')
+<span class="ok">    suggest: change the coefficient of 'u_1' from -2000 to -300</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'cap_2' uses M = 2000 but the bounds only need 250 (8x tighter)
+    subject: Constraint 'cap_2' (variable 'u_2')
+<span class="ok">    suggest: change the coefficient of 'u_2' from -2000 to -250</span>
+<span class="hdr">[INFO]</span> big-m-loose (proven, performance): Big-M row 'pilot_link' uses M = 10000000 but the bounds only need 1 (10000000x tighter)
+    subject: Constraint 'pilot_link' (variable 'z')
+<span class="ok">    suggest: change the coefficient of 'z' from -10000000 to -1</span>
+<span class="hdr">[INFO]</span> weak-aggregated-link (heuristic, performance): Row 'plant' links 3 variables to 'v' through one aggregated inequality
+    subject: Constraint 'plant' (variable 'v')
+<span class="hdr">[INFO]</span> binary-fixed-by-propagation (proven, performance): Binary variable 'y' is fixed to 1 by the constraints
+    subject: Variable 'y'
+<span class="hdr">[INFO]</span> binary-fixed-by-propagation (proven, performance): Binary variable 'y2' is fixed to 1 by the constraints
+    subject: Variable 'y2'
+<span class="hdr">[INFO]</span> row-redundant-after-propagation (proven, performance): Constraint 'res_loose' always holds once the other rows are propagated through the variable bounds
+    subject: Constraint 'res_loose'
+<span class="hdr">[INFO]</span> wide-integer-domain (heuristic, performance): Integer variable 'batch' ranges over [0, +inf]
+    subject: Variable 'batch'
+
+Findings: 11 (0 errors, 2 warnings, 9 info)
+MIP structure: 9 binary and 1 general integer variables
+  variable upper bound: 4
+  big-M: 2
+  other: 9</code></pre>
+    <p>Without <code>--category performance</code> the run also lists structural and numerical notes about the same file
+      (a singleton row, a badly scaled coefficient). Those are covered in the
+      <a href="../index.html#cli">CLI reference</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">The census</p>
+    <h2>What the summary line is telling you</h2>
+
+    <p class="lead">The last two lines are the <code>mip-structure-summary</code> finding and the census. The census counts
+      binary and general-integer variables and sorts every ordinary row into one class.</p>
+    <div class="tablewrap"><table>
+      <tr><th>Row class</th><th>Shape</th><th>Why it matters</th></tr>
+      <tr><td>set packing / partitioning / covering</td><td>sum of binaries &lt;= 1, = 1, &gt;= 1</td><td>Tighten well; solvers have specialised cuts for them</td></tr>
+      <tr><td>variable upper bound</td><td>two terms, <code>p - M u &lt;= 0</code>: one continuous variable and one binary</td><td>The link between a switch and its output; still checked for a loose M</td></tr>
+      <tr><td>big-M</td><td>one binary and continuous terms, with the binary's coefficient at least twice the largest of the rest</td><td>Where formulations usually have room to improve</td></tr>
+      <tr><td>knapsack, precedence</td><td>positive coefficients over integer variables against a positive right-hand side; <code>x - y &lt;= b</code> between two non-binary variables</td><td>Same: room to improve</td></tr>
+      <tr><td>other</td><td>everything else</td><td>Balance equations, demand rows and so on; no information</td></tr>
+    </table></div>
+    <p>In the output above, <code>cap_1</code> to <code>cap_3</code> and <code>pilot_link</code> count as
+      <em>variable upper bound</em> rows (one continuous variable each), <code>plant</code> and <code>swing</code> as
+      <em>big-M</em>, and the remaining nine as <em>other</em>. Read the census as a question, not a diagnosis: a model
+      whose rows are nearly all <em>other</em> has little for these checks to say, and one with thousands of
+      <em>big-M</em> rows is where to start.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Every code</p>
+    <h2>What each finding means and what to do</h2>
+
+    <p class="lead">Severity and certainty are part of the output: <em>proven</em> means it follows from the file as
+      written, <em>heuristic</em> means a smell that may be intended. Heuristic findings can be switched off with
+      <code>heuristics = false</code> in the <a href="sharing-settings.html">shared settings</a>.</p>
+    <h3 id="big-m-loose"><code>big-m-loose</code> <span class="dim" style="font-size:0.8em;">(info, proven)</span></h3>
+    <p>A switch row <code>p - M u &lt;= 0</code> says output is at most M when the unit is on. It only needs M to be as large as the output can ever be. Here <code>p_1 &lt;= 300</code>, yet <code>cap_1</code> uses M = 2000. In the LP relaxation <code>u_1</code> may be fractional, so the solver sets <code>u_1 = 300 / 2000 = 0.15</code> and pays 15 per cent of the 500 start-up charge (75) for a full 300 MW. That is the weakness: the smaller M is, the closer the relaxation is to the real cost. It is reported when M is at least <code>--big-m-ratio</code> (default 2) times the smallest valid value, which comes from the declared bounds and a few rounds of bound propagation.</p>
+    <p><strong>What to do.</strong> Replace M with the suggested value if you trust the bound behind it. <a href="tightening-big-m.html">Tightening a loose big-M</a>.</p>
+    <h3 id="big-m-unbounded"><code>big-m-unbounded</code> <span class="dim" style="font-size:0.8em;">(warning, proven)</span></h3>
+    <p>The row has a large coefficient on a switch, but a continuous variable in the same row has no finite upper bound (declared or implied by other rows), so no value of M can be checked. M may silently cut off valid solutions, or be arbitrarily loose; the model does not say which. The message names the first such variable.</p>
+    <p><strong>What to do.</strong> Give that variable a bound that follows from the physics or the other rows, then size M from it. <a href="unbounded-big-m.html">Unbounded big-M</a>.</p>
+    <h3 id="big-m-integrality-leak"><code>big-m-integrality-leak</code> <span class="dim" style="font-size:0.8em;">(warning, heuristic)</span></h3>
+    <p>A solver treats a binary as integral up to its tolerance (default 1e-6), so <code>u = 1e-7</code> counts as 0. In <code>pilot_link</code> that value lets M &times; 1e-6 = 10 units of the continuous variable through with the switch &ldquo;off&rdquo;. The finding appears when that leak is larger than the smallest quantity the row can meaningfully tell apart (here 1, the range of <code>pilot</code>). It is more dangerous than a loose M: it can make an infeasible plan look optimal. It is a heuristic, not a proof, because &ldquo;the smallest meaningful quantity&rdquo; is a rule of thumb about the row, not something the file states; it goes away with <code>heuristics = false</code>.</p>
+    <p><strong>What to do.</strong> Shrink M, or rescale the variable so M is small. <a href="unbounded-big-m.html#leak">The case with numbers</a>.</p>
+    <h3 id="weak-aggregated-link"><code>weak-aggregated-link</code> <span class="dim" style="font-size:0.8em;">(info, heuristic)</span></h3>
+    <p><code>plant</code> says <code>p_1 + p_2 + p_3 &lt;= 1000 v</code>: one switch for three bounded variables. The relaxation can run all three at their limits with <code>v = 750 / 1000</code>. Linking each variable on its own, <code>p_i &lt;= U_i v</code>, is stronger at the cost of more rows. It is a smell, not a proof, because the aggregate may be exactly what you mean.</p>
+    <p><strong>What to do.</strong> Consider one link per variable. <a href="root-probe.html#weak">Measured on a plant model</a>: the probe's 17.85 per cent gap closes entirely.</p>
+    <h3 id="binary-fixed-by-propagation"><code>binary-fixed-by-propagation</code> <span class="dim" style="font-size:0.8em;">(info, proven)</span></h3>
+    <p>Bound propagation through the rows leaves this binary one value. <code>must_run: 2 y + 2 y2 &gt;= 4</code> can only hold with both at 1. It is not a decision, so either the model has a data or formulation surprise (a unit that was meant to be optional) or it can be fixed in the bounds.</p>
+    <p><strong>What to do.</strong> Check that the forced value is intended. Presolve removes it anyway, so the gain is understanding, not speed.</p>
+    <h3 id="row-redundant-after-propagation"><code>row-redundant-after-propagation</code> <span class="dim" style="font-size:0.8em;">(info, proven)</span></h3>
+    <p>With the other rows propagated through the bounds, <code>res_loose: r_1 + 2 r_2 &lt;= 300</code> always holds: <code>res_cap</code> already limits <code>r_1 + r_2</code> to 100, so the left side is at most 200. The row is re-checked without itself, so it cannot justify its own redundancy. The simpler case, a row implied by the declared bounds alone, is reported as <code>row-redundant-by-bounds</code>.</p>
+    <p><strong>What to do.</strong> Remove it if it was only a safety net. Expect a small effect: presolve usually drops such rows.</p>
+    <h3 id="wide-integer-domain"><code>wide-integer-domain</code> <span class="dim" style="font-size:0.8em;">(info, heuristic)</span></h3>
+    <p>A general integer whose range is wider than 10,000 or unbounded (<code>batch</code> here, which has no upper bound). Branching on a wide integer is slow, and an unbounded one can overflow.</p>
+    <p><strong>What to do.</strong> Bound it from the model, or declare it continuous if it need not be integral.</p>
+
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">What they do not say</p>
+    <h2>Limits</h2>
+
+    <ul>
+      <li><strong>Loose is not slow.</strong> Every one of these is a candidate. Whether it is why your solve takes an
+        hour, or whether presolve and cuts already repair it, only a solve can show; that is what
+        <a href="root-probe.html">the root probe</a> is for, and even the probe only measures the root.</li>
+      <li><strong>Propagation is limited.</strong> Bounds come from the declared bounds and
+        <code>--propagation-rounds</code> (default 3) of the rows. A bound that needs deeper reasoning is not found,
+        which is why a row can be <code>big-m-unbounded</code> here and bounded to a solver.</li>
+      <li><strong>Only rows with exactly one binary and otherwise continuous terms are checked</strong> for big-M looseness, unboundedness and leaks.
+        Indicator constraints and quadratic or semi-continuous constructs are not covered by the MIP checks.</li>
+      <li><strong>Large models are capped.</strong> <code>--max-per-code</code> (default 1000) truncates a noisy code and
+        the output says so; the first finding of each generated name family (<code>cap_1</code> &hellip; <code>cap_500</code>)
+        is kept.</li>
+    </ul>
+    <p style="margin-top:1.4rem;">Next: <a href="tightening-big-m.html">tightening a loose big-M</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="index.html">← Walkthroughs</a><a href="index.html">All walkthroughs</a><a href="tightening-big-m.html">Tightening a loose big-M →</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

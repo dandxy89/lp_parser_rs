@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharing MIP diagnostic and solver settings with a team .lp.toml · lp_parser_rs</title>
+<meta name="description" content="Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html">
+<meta property="og:title" content="Sharing MIP diagnostic and solver settings with a team .lp.toml">
+<meta property="og:description" content="Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Sharing MIP diagnostic and solver settings with a team .lp.toml">
+<meta name="twitter:description" content="Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html#article",
+      "headline": "Sharing MIP diagnostic and solver settings with a team .lp.toml",
+      "description": "Layer thresholds, solver limits and diff tolerances across the user file, a repository .lp.toml and flags; see where each value came from with lp_parser config; and why solver.helper_path is ignored in repository files.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "Sharing settings", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 7 *\</p>
+      <h1>Sharing settings:<span class="line2">one .lp.toml for the team.</span></h1>
+      <p class="sub">A team file, the layers behind it, lp_parser config to see where every value came from, and the reason a repository file cannot choose which program your editor runs.</p>
+    </div>
+    <pre tabindex="0" aria-label="See where each value comes from"><code>lp_parser config --model model.lp
+lp_parser config path --model model.lp
+lp_parser config init --repo</code></pre>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Layers</p>
+    <h2>Where a setting comes from</h2>
+
+    <p class="lead"><code>lp_parser</code>, <code>lp_diff</code>, <code>lp-lsp</code> and <code>lp-highs</code> read one
+      TOML configuration, so a repository can pin thresholds once and every tool agrees. Settings come from, lowest
+      precedence first:</p>
+    <ol>
+      <li>built-in defaults;</li>
+      <li>the user file, <code>$XDG_CONFIG_HOME/lp/config.toml</code> or else <code>~/.config/lp/config.toml</code>;</li>
+      <li>the repository file <code>.lp.toml</code>: the nearest one found by walking up from the model file's directory
+        to the first directory that contains <code>.git</code> (or the filesystem root). Only the nearest file is read;</li>
+      <li>command-line flags (in the language server, the editor's own <code>lp.*</code> settings).</li>
+    </ol>
+    <p>Files merge key by key, so a <code>.lp.toml</code> that sets one key leaves the user file's other keys in force.
+      <code>LP_CONFIG=/path/file.toml</code> loads exactly that file in place of 2 and 3, and <code>--no-config</code>
+      reads none. An invalid value is an error naming the file, key and value; an unknown key is a warning on stderr.
+      <code>lp_parser analyze</code>, <code>diagnostics</code>, <code>diff</code> and <code>config</code> read
+      configuration; <code>parse</code>, <code>info</code>, <code>convert</code> and <code>solve</code> do not. The
+      full reference is in the <a href="https://github.com/dandxy89/lp_parser_rs#configuration-file">README</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">A team file</p>
+    <h2>One .lp.toml for the repository</h2>
+
+    <p class="lead">Save <a href="models/team.lp.toml" download>team.lp.toml</a> as <code>.lp.toml</code> at the root of the repository that holds
+      your models and commit it. <code>lp_parser config init --repo</code> writes a fully commented starter.</p>
+<pre tabindex="0" aria-label="The team configuration file"><code># .lp.toml at the repository root: shared by lp_parser, lp_diff, lp-lsp and lp-highs
+[diagnostics]
+big_m_min_ratio = 1.5          # report M values 1.5x looser than needed, not 2x
+propagation_rounds = 5
+disabled = ["singleton-row"]   # a house style: bounds are written as rows
+max_per_code = 200
+
+[solver]
+time_limit = 120.0
+probe_time_limit = 45.0
+
+[solver.options]
+threads = 4
+mip_rel_gap = 0.01
+
+[diff]
+abs_tol = 1e-9</code></pre>
+    <p>What each section is for, in terms of the earlier pages:</p>
+    <ul>
+      <li><code>[diagnostics]</code> are the thresholds of <a href="reading-the-findings.html">the findings</a>
+        (<code>big_m_min_ratio</code>, <code>integrality_tolerance</code>, <code>propagation_rounds</code>), which
+        codes to <code>disabled</code> and whether <code>heuristics</code> are shown. The language server uses the same
+        keys, so the editor and CI agree.</li>
+      <li><code>[solver]</code> are the limits <code>lp-highs</code> uses (<code>time_limit</code>,
+        <code>probe_time_limit</code>, an <code>options_file</code>) and a table of HiGHS options. They are what makes a
+        probe in CI and a probe in the editor comparable.</li>
+      <li><code>[diff]</code> are the tolerances and <code>rename</code> rules of
+        <a href="comparing-versions.html">the comparison</a>; <code>[tui]</code> are theme and display choices.</li>
+    </ul>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">See what applies</p>
+    <h2>lp_parser config</h2>
+
+    <p class="lead"><code>lp_parser config</code> prints the effective value of every setting and the layer it came from.
+      The output here is from a throwaway repository that holds the file above, with the same model beside it; I have
+      removed the lines that are still at their defaults (<code>grep -v</code>) and written the repository as
+      <code>/work/plant</code>.</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser config output for a repository with the team file"><code><span class="dim">$ lp_parser config --model uc_census.lp | grep -v '(unset)\|# default'</span>
+# read /work/plant/.lp.toml
+
+[diagnostics]
+disabled                         = ["singleton-row"]        # repo /work/plant/.lp.toml
+big_m_min_ratio                  = 1.5                      # repo /work/plant/.lp.toml
+propagation_rounds               = 5                        # repo /work/plant/.lp.toml
+max_per_code                     = 200                      # repo /work/plant/.lp.toml
+
+[solver]
+time_limit                       = 120.0                    # repo /work/plant/.lp.toml
+probe_time_limit                 = 45.0                     # repo /work/plant/.lp.toml
+
+[tui]
+
+[diff]
+abs_tol                          = 1e-9                     # repo /work/plant/.lp.toml
+
+[solver]
+options.mip_rel_gap              = 0.01                     # repo /work/plant/.lp.toml
+options.threads                  = 4                        # repo /work/plant/.lp.toml</code></pre>
+    <p>Each value is annotated: <code>repo</code> with the file that set it, <code>user</code> for the user file,
+      <code>default</code> for the built-in. The <code>[solver.options]</code> keys, at the bottom, are HiGHS options
+      and merge one by one across layers. To see which files would be read, and whether they exist:</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser config path output"><code><span class="dim">$ lp_parser config path --model uc_census.lp</span>
+user: ~/.config/lp/config.toml (missing)
+repo: /work/plant/.lp.toml (found)</code></pre>
+    <h3>Does it change anything?</h3>
+    <p>The team file disables <code>singleton-row</code>. The census model has one, shown by
+      <code>--no-config</code> and hidden by the repository file:</p>
+<pre class="tty" tabindex="0" aria-label="Count of singleton-row findings with the team file"><code><span class="dim">$ lp_parser diagnostics uc_census.lp | grep -c '^\[INFO\] singleton-row' || true</span>
+0</code></pre>
+<pre class="tty" tabindex="0" aria-label="Count of singleton-row findings with --no-config"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --no-config | grep -c '^\[INFO\] singleton-row' || true</span>
+1</code></pre>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Security</p>
+    <h2>What a repository file may not set</h2>
+
+    <p class="lead">The language server runs the program named by <code>helper_path</code> to solve. A
+      <code>.lp.toml</code> arrives with a cloned repository, so honouring it there would let that repository choose
+      which program runs on your machine. The key is therefore read only from the user file and from
+      <code>LP_CONFIG</code>, and ignored, with a warning, anywhere else. <code>solver.options_file</code> is treated the
+      same way, because it would let a repository name a file for the solver to read. Here the user file sets a
+      <code>helper_path</code> and a theme, the repository file tries to set its own helper, and the output
+      says what happened:</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser config showing the user file layered under the repository file, with the repository helper_path ignored"><code><span class="dim">$ lp_parser config --model uc_census.lp | grep -E 'helper_path|time_limit|theme|big_m_min_ratio'</span>
+Warning: /work/plant/.lp.toml: `solver.helper_path` is ignored in a repository file; set it in the user file or LP_CONFIG
+big_m_min_ratio                  = 1.5                      # repo /work/plant/.lp.toml
+helper_path                      = "/usr/local/bin/lp-highs" # user ~/.config/lp/config.toml
+time_limit                       = 120.0                    # repo /work/plant/.lp.toml
+probe_time_limit                 = 45.0                     # repo /work/plant/.lp.toml
+theme                            = "flat-dark"              # user ~/.config/lp/config.toml</code></pre>
+    <ul>
+      <li>The warning names the file and the key. The effective <code>helper_path</code> is the user's, not the
+        repository's.</li>
+      <li><code>time_limit</code> comes from the repository (120.0) over the user's 600.0, key by key; the
+        <code>theme</code> the repository did not set stays the user's.</li>
+      <li>Relative <code>options_file</code> paths in the user file are resolved against that file. A repository
+        cannot name one; a <code>highs.opt</code> in the directory you run <code>lp-highs</code> from is still read.</li>
+      <li>A repository file may set only plain numeric and enum <code>[solver.options]</code> (such as
+        <code>time_limit</code>, <code>mip_rel_gap</code>, <code>threads</code>, <code>presolve</code> and
+        <code>random_seed</code>). Any other option in it is ignored with a warning, so a cloned repository cannot
+        turn on <code>write_solution_to_file</code> and pick the path.</li>
+      <li><code>lp-highs</code> never applies an option that names a file or the solver log (<code>*_file</code>,
+        <code>write_*</code>, <code>read_*</code>, <code>log_file</code>, <code>output_flag</code>), whichever file or
+        flag supplies it, and says so on stderr.</li>
+      <li>A repository can still set <code>time_limit</code>, and so ask for a long solve. Pass
+        <code>--time-limit</code> to override it, or <code>--no-config</code> to ignore the files.
+        <code>probe_time_limit</code> is read by <code>lp-highs</code> only: the language server caps its probe at
+        30 seconds of <code>lp.solver.timeLimit</code>.</li>
+      <li>A flag still beats every file, and a boolean switch such as <code>--ascii</code> can only turn a setting on;
+        <code>--no-config</code> is the way back.</li>
+    </ul>
+    <h3>In the editor</h3>
+    <p>The language server reads the same files, found per document directory, and layers the client's settings over
+      them. A change to a <code>.lp.toml</code> reaches the server through its file watcher and re-runs every open
+      document's analysis. The VS Code extension sends only the <code>lp.analysis.*</code> and <code>lp.solver.*</code>
+      values you set yourself, so an untouched default does not hide the file. <code>[diagnostics] min_severity</code>
+      applies to <code>lp_parser diagnostics</code> and to the counts in <code>lp_diff --summary</code>, since the server publishes every severity.</p>
+    <p style="margin-top:1.4rem;">That is the end of the walkthroughs. Go back to the <a href="index.html">index</a> for the
+      order to read them in.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="agents-and-ci.html">← Agents and CI</a><a href="index.html">All walkthroughs</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>

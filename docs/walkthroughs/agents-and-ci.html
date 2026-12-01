@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scripting MIP checks: JSON, exit codes and jq for agents and CI · lp_parser_rs</title>
+<meta name="description" content="Drive lp_parser diagnostics, lp_diff --summary and lp-highs probe, solve and diagnose from scripts and CI: JSON fields, exit codes, jq examples and a complete check, with no hand-built protocol JSON.">
+<link rel="canonical" href="https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="lp_parser_rs">
+<meta property="og:url" content="https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html">
+<meta property="og:title" content="Scripting MIP checks: JSON, exit codes and jq for agents and CI">
+<meta property="og:description" content="Drive lp_parser diagnostics, lp_diff --summary and lp-highs probe, solve and diagnose from scripts and CI: JSON fields, exit codes, jq examples and a complete check, with no hand-built protocol JSON.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Scripting MIP checks: JSON, exit codes and jq for agents and CI">
+<meta name="twitter:description" content="Drive lp_parser diagnostics, lp_diff --summary and lp-highs probe, solve and diagnose from scripts and CI: JSON fields, exit codes, jq examples and a complete check, with no hand-built protocol JSON.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html#article",
+      "headline": "Scripting MIP checks: JSON, exit codes and jq for agents and CI",
+      "description": "Drive lp_parser diagnostics, lp_diff --summary and lp-highs probe, solve and diagnose from scripts and CI: JSON fields, exit codes, jq examples and a complete check, with no hand-built protocol JSON.",
+      "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html",
+      "inLanguage": "en",
+      "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
+      "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "lp_parser_rs", "item": "https://dandxy89.github.io/lp_parser_rs/"},
+        {"@type": "ListItem", "position": 2, "name": "Walkthroughs", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/"},
+        {"@type": "ListItem", "position": 3, "name": "Agents and CI", "item": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html"}
+      ]
+    }
+  ]
+}
+</script>
+<link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="../assets/site.css">
+<script>
+  // set the stored theme before first paint, so the page never flashes the wrong one
+  try {
+    var t = localStorage.getItem("theme");
+    if (t) document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+</head>
+<body>
+
+<nav aria-label="Sections">
+  <div class="row">
+    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
+    <div class="links">
+      <a href="../index.html#library">Library</a>
+      <a href="../index.html#cli">CLI</a>
+      <a href="../tui.html">TUI</a>
+      <a href="../index.html#lsp">LSP</a>
+      <a href="../index.html#python">Python</a>
+      <a href="../index.html#install">Install</a>
+      <a href="../tuning-mip.html">Tuning MIPs</a>
+      <a href="index.html" aria-current="true">Walkthroughs</a>
+      <a href="../showcase/">Showcase</a>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+    </div>
+    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <a class="backlink" href="index.html">← all walkthroughs</a>
+      <p class="eyebrow">\* walkthrough 6 *\</p>
+      <h1>Agents and CI:<span class="line2">JSON, exit codes and jq.</span></h1>
+      <p class="sub">The file-based commands, what they print as JSON, when they exit non-zero, and a short pipeline that fails on errors, new looseness and a weak root.</p>
+    </div>
+    <pre tabindex="0" aria-label="A few filters"><code>lp_parser diagnostics model.lp --format json | jq '.summary'
+lp_parser diagnostics model.lp --format json --code big-m-loose | jq '.diagnostics[].suggestion'
+lp-highs probe model.lp --format json | jq '.verdicts'</code></pre>
+  </div>
+</header>
+
+<main>
+<section>
+  <div class="wrap">
+    <p class="sec-label">The rules</p>
+    <h2>Scripts use files and flags, never protocol JSON</h2>
+
+    <p class="lead">Everything the editor and the terminal UI show is reachable from a shell. Add
+      <code>--format json</code> and read the result with <code>jq</code>. Do not construct the editor protocol by hand:
+      bare <code>lp-highs solve</code> reading a JSON request on standard input exists for the language server, and its
+      framing and version are not a scripting interface. The file-based subcommands below take a path and a few flags.</p>
+    <div class="tablewrap"><table>
+      <tr><th>Command</th><th>0</th><th>1</th><th>2</th></tr>
+      <tr><td><code>lp_parser diagnostics</code></td><td>no error-severity finding</td><td>an error-severity finding</td><td>failure or bad flag</td></tr>
+      <tr><td><code>lp_parser diff</code></td><td>models match</td><td>models differ</td><td>failure</td></tr>
+      <tr><td><code>lp_diff --summary</code></td><td>the summary was printed, whether or not the files differ</td><td>failure, such as an unreadable file</td><td>bad flag</td></tr>
+      <tr><td><code>lp-highs solve, probe, diagnose, iis, ray, ranging, presolve</code></td><td>a result was written (infeasible and unbounded included)</td><td>solver or internal failure</td><td>usage, unreadable file, unsupported model, bad option</td></tr>
+    </table></div>
+    <p>Warnings never change the exit status of <code>diagnostics</code>, so a gate on warnings reads the JSON. Ctrl-C
+      cancels a running <code>lp-highs</code> command and exits 130; a second Ctrl-C exits at once. The table is also in
+      <a href="../index.html#agents">the overview</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Static findings</p>
+    <h2>diagnostics --format json</h2>
+
+    <p class="lead">The top level is <code>file</code>, <code>summary</code> (<code>error</code>, <code>warning</code>,
+      <code>info</code>, <code>total</code>), <code>diagnostics[]</code>, <code>truncated[]</code> and
+      <code>mipStructure</code> (the census; <code>null</code> without integer variables). Each diagnostic has
+      <code>code</code>, <code>severity</code>, <code>category</code>, <code>certainty</code>, <code>message</code>,
+      <code>explanation</code>, <code>subject</code> (<code>kind</code>, <code>name</code>, <code>variable</code>),
+      <code>related[]</code> and, when one edit resolves it, <code>suggestion</code> (<code>coefficientOf</code>,
+      <code>current</code>, <code>proposed</code>). Infinite numbers anywhere in the output are <code>null</code>.</p>
+    <h3>Count by severity, by code, and read the census</h3>
+<pre class="tty" tabindex="0" aria-label="jq filter printing the summary counts of uc_census.lp"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --format json | jq -c .summary</span>
+{"error":0,"info":12,"total":15,"warning":3}</code></pre>
+<pre class="tty" tabindex="0" aria-label="jq filter counting findings per code in uc_census.lp"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --format json | jq -r '.diagnostics | group_by(.code) | map("\(.[0].code) \(length)") | .[]'</span>
+big-m-integrality-leak 1
+big-m-loose 3
+big-m-unbounded 1
+binary-fixed-by-propagation 2
+coefficient-range 1
+mip-structure-summary 1
+row-coefficient-range 1
+row-redundant-after-propagation 1
+rows-form-range 1
+singleton-row 1
+weak-aggregated-link 1
+wide-integer-domain 1</code></pre>
+<pre class="tty" tabindex="0" aria-label="jq filter printing the MIP census of uc_census.lp"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --format json | jq -c .mipStructure</span>
+{"binaryVariables":9,"integerVariables":1,"rows":[{"class":"variable upper bound","count":4},{"class":"big-M","count":2},{"class":"other","count":9}]}</code></pre>
+    <h3>Fix suggestions as data</h3>
+<pre class="tty" tabindex="0" aria-label="jq filter printing the suggestions for uc_loose.lp"><code><span class="dim">$ lp_parser diagnostics uc_loose.lp --format json --code big-m-loose | jq -r '.diagnostics[] | "\(.subject.name): \(.suggestion.coefficientOf) \(.suggestion.current) -&gt; \(.suggestion.proposed)"'</span>
+cap_1: u_1 -2000.0 -&gt; -300.0
+cap_2: u_2 -2000.0 -&gt; -250.0
+cap_3: u_3 -2000.0 -&gt; -200.0
+cap_4: u_4 -2000.0 -&gt; -150.0</code></pre>
+    <p>The editing loop for an agent is: run <code>diagnostics</code>, apply each suggestion
+      (<a href="apply-suggestions.sh" download>apply-suggestions.sh</a> does it for plainly written rows), run
+      <code>diagnostics</code> again, then <code>lp-highs probe</code> and <code>lp-highs solve</code>. Whether to
+      accept the new M is a modelling decision: the suggestion is only as right as the bounds it came from, so a
+      reviewer sees the diff before it lands.</p>
+    <h3>Gate on a severity</h3>
+    <p>Reporting only warnings and above, and the exit status when a finding is an error:</p>
+<pre class="tty" tabindex="0" aria-label="lp_parser diagnostics of uc_census.lp reporting warnings and above"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --min-severity warning | grep -Ev '^    (why|related):'</span>
+<span class="warn">[WARNING]</span> row-coefficient-range (heuristic, numerical): Constraint 'pilot_link' has coefficients spanning about 7 orders of magnitude
+    subject: Constraint 'pilot_link'
+<span class="warn">[WARNING]</span> big-m-unbounded (proven, performance): Big-M row 'swing' uses M = 5000 but 'up' has no finite upper bound, so M cannot be checked
+    subject: Constraint 'swing' (variable 'w')
+<span class="warn">[WARNING]</span> big-m-integrality-leak (heuristic, performance): Big-M row 'pilot_link': M = 10000000 times the integrality tolerance 1.0000e-6 is 10, above its smallest meaningful quantity 1
+    subject: Constraint 'pilot_link' (variable 'z')
+<span class="ok">    suggest: change the coefficient of 'z' from -10000000 to -1</span>
+
+Findings: 3 (0 errors, 3 warnings, 0 info)
+MIP structure: 9 binary and 1 general integer variables
+  variable upper bound: 4
+  big-M: 2
+  other: 9</code></pre>
+<pre class="tty" tabindex="0" aria-label="lp_parser diagnostics of uc_infeasible.lp, which has an error-severity finding"><code><span class="dim">$ lp_parser diagnostics uc_infeasible.lp | grep -Ev '^    (why|related):'</span>
+<span class="bad">[ERROR]</span> row-infeasible-by-bounds (proven, mathematical): Constraint 'demand' cannot hold: its terms range over [0, 750] given the variable bounds, not &gt;= 900
+    subject: Constraint 'demand'
+<span class="hdr">[INFO]</span> mip-structure-summary (proven, performance): MIP structure: 3 binary and 0 general integer variables; 4 rows (3 variable upper bound, 1 other)
+
+Findings: 2 (1 errors, 0 warnings, 1 info)
+MIP structure: 3 binary and 0 general integer variables
+  variable upper bound: 3
+  other: 1</code></pre>
+    <p>The second command exited 1, because a row cannot hold given its variable bounds. The first exited 0.</p>
+    <h3>Scan a directory</h3>
+<pre class="tty" tabindex="0" aria-label="Warning counts for every uc_*.lp fixture, files with none omitted"><code><span class="dim">$ for f in uc_*.lp; do lp_parser diagnostics "$f" --format json --min-severity warning | jq -r '"\(.file) \(.summary.warning) warnings"'; done | grep -v ' 0 warnings'</span>
+uc_census.lp 3 warnings
+uc_leak.lp 2 warnings
+uc_regressed.lp 1 warnings
+uc_unbounded.lp 1 warnings</code></pre>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Solver commands</p>
+    <h2>lp-highs, by question</h2>
+
+    <p class="lead">Install with <code>cargo install --locked lp-highs</code>. Every command takes a file (LP, or MPS
+      with a <code>.mps</code> extension), <code>--format json</code> and <code>--pretty</code>, and reads the
+      <a href="sharing-settings.html">shared settings</a> unless you pass <code>--no-config</code>. <code>solve</code>,
+      <code>probe</code> and <code>diagnose</code> also take <code>--time-limit</code> and <code>--options</code> (a HiGHS
+      options file); <code>solve</code> and <code>probe</code> take <code>--presolve</code> and <code>--threads</code>.</p>
+    <div class="tablewrap"><table>
+      <tr><th>Question</th><th>Command</th><th>JSON fields</th></tr>
+      <tr><td>Where does the root of a MIP stand?</td><td><code>lp-highs probe FILE --max-nodes 200</code></td><td>measured (relaxationStatus, rootBound, boundAfterCuts, incumbent, gapAfterCuts, integerColumns, fractionalColumns, fractionalFamilies[], search), verdicts[], timings, notes[]</td></tr>
+      <tr><td>What does the solver say?</td><td><code>lp-highs solve FILE</code></td><td>status, objectiveValue, mipGap, timings, variables[], constraints[], infeasibility, log</td></tr>
+      <tr><td>Why is it infeasible?</td><td><code>lp-highs diagnose FILE</code>, <code>lp-highs iis FILE</code></td><td>status, infeasibility (method <code>iis</code> or <code>elastic</code>, constraints[], bounds[], totalViolation)</td></tr>
+      <tr><td>Why is it unbounded?</td><td><code>lp-highs ray FILE</code></td><td>status, directions and suspects</td></tr>
+      <tr><td>How sensitive is the optimum?</td><td><code>lp-highs ranging FILE</code></td><td>costs and rows</td></tr>
+      <tr><td>What does presolve remove?</td><td><code>lp-highs presolve FILE</code></td><td>removedRows and removedCols</td></tr>
+    </table></div>
+    <h3>Probe as JSON</h3>
+<pre class="tty" tabindex="0" aria-label="lp-highs probe of uc_weak.lp as JSON, filtered with jq"><code><span class="dim">$ lp-highs probe uc_weak.lp --format json | jq -c '{rootBound: .measured.rootBound, boundAfterCuts: .measured.boundAfterCuts, incumbent: .measured.incumbent, fractionalFamilies: .measured.fractionalFamilies, verdicts: [.verdicts[].code]}'</span>
+{"rootBound":620.76,"boundAfterCuts":1260.9612590799031,"incumbent":1535.0,"fractionalFamilies":[{"family":"u","fractional":4,"total":4}],"verdicts":["weakBound"]}</code></pre>
+    <p>A script that wants to fail on a weak root checks <code>.verdicts | length</code> or
+      <code>.measured.gapAfterCuts</code>; the verdicts are heuristic and the gap is a measurement, so a gap threshold
+      you chose is the more defensible gate.</p>
+    <h3 id="infeasible">Infeasible is a result, not a failure</h3>
+<pre class="tty" tabindex="0" aria-label="lp-highs diagnose of uc_infeasible.lp"><code><span class="dim">$ lp-highs diagnose uc_infeasible.lp</span>
+Status: Infeasible
+Infeasible: cheapest rows to relax (elastic relaxation):
+  row demand (Lower) violated by 150
+  total violation 150</code></pre>
+<pre class="tty" tabindex="0" aria-label="lp-highs diagnose of uc_infeasible.lp as JSON, filtered with jq"><code><span class="dim">$ lp-highs diagnose uc_infeasible.lp --format json | jq -c '{status, method: .infeasibility.method, rows: [.infeasibility.constraints[].name]}'</span>
+{"status":"Infeasible","method":"elastic","rows":["demand"]}</code></pre>
+    <p>Both exit 0: the solver ran and reported a result. The model needs 900 MW from 750 MW of capacity, and the
+      cheapest relaxation is the <code>demand</code> row, violated by 150. The probe, by contrast, refuses a model with no
+      integer column and exits 2 (<a href="root-probe.html#limits">see the probe page</a>); <code>diagnose</code> and
+      <code>solve</code> still apply to it.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="sec-label">Pipeline</p>
+    <h2>A complete check</h2>
+
+    <p class="lead">Putting the pieces together, in the order that costs least first:</p>
+<pre tabindex="0" aria-label="A shell sequence for a model check in CI"><code>set -euo pipefail
+model=models/plant.lp
+
+# 1. no error-severity finding (exit 1 fails the job)
+lp_parser diagnostics "$model" --min-severity warning --format json &gt; findings.json
+
+# 2. no new looseness against the target branch
+git show origin/main:"$model" &gt; base.lp
+./docs/walkthroughs/regression-check.sh base.lp "$model"
+
+# 3. the root is no weaker than a gap you chose (HiGHS is deterministic for a given version)
+lp-highs probe "$model" --time-limit 120 --format json |
+  jq -e '(.measured.gapAfterCuts // 0) &lt; 0.10'</code></pre>
+    <p>This is an example to adapt, not something this repository runs on your model: the 10 per cent gap and the
+      120 second limit are yours to choose, and a probe that times out is an exit 1 from step 3 you will want to treat
+      differently from a weak root. The commands in each step are exercised by
+      <code>docs/walkthroughs/check.sh</code>.</p>
+    <p style="margin-top:1.4rem;">Next: <a href="sharing-settings.html">sharing settings</a>.</p>
+    
+  </div>
+</section>
+<section>
+  <div class="wrap">
+    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="comparing-versions.html">← Comparing model versions</a><a href="index.html">All walkthroughs</a><a href="sharing-settings.html">Sharing settings →</a></p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="end">End</p>
+    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
+      <a href="../index.html">overview</a> ·
+      <a href="index.html">walkthroughs</a> ·
+      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+      <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
+      <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.querySelector(".theme-toggle");
+    var media = window.matchMedia("(prefers-color-scheme: dark)");
+    var dark = function () {
+      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
+    };
+    var metas = document.querySelectorAll('meta[name="theme-color"]');
+    var label = function () {
+      var d = dark();
+      btn.textContent = d ? "light" : "dark";
+      btn.setAttribute("aria-pressed", d ? "true" : "false");
+      // an explicit choice overrides the media-query theme-color pair
+      if (root.dataset.theme) {
+        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
+      }
+    };
+    btn.addEventListener("click", function () {
+      var next = dark() ? "light" : "dark";
+      root.dataset.theme = next;
+      try { localStorage.setItem("theme", next); } catch (e) {}
+      label();
+    });
+    media.addEventListener("change", label);
+    label();
+  })();
+</script>
+
+<script src="../assets/site.js"></script>
+</body>
+</html>
