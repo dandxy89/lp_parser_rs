@@ -155,7 +155,7 @@
       </div>
       <div class="card">
         <h3><a href="#cli">lp_parser: CLI</a></h3>
-        <p>Six subcommands: <code>parse</code>, <code>info</code>, <code>analyze</code>, <code>diff</code>, <code>convert</code>, <code>solve</code>. LP or MPS in; text, JSON or YAML out.</p>
+        <p>Seven subcommands: <code>parse</code>, <code>info</code>, <code>analyze</code>, <code>diagnostics</code>, <code>diff</code>, <code>convert</code>, <code>solve</code>. LP or MPS in; text, JSON or YAML out. <a href="#agents">Agent-ready</a>.</p>
       </div>
       <div class="card">
         <h3><a href="#tui">lp_diff: interactive TUI</a></h3>
@@ -262,6 +262,24 @@ lp_parser analyze problem.lp --large-coeff-threshold 1e8 --ratio-threshold 1e5</
 <span class="n">coefficients</span>: { constraint_coeff_range: { min: <span class="v">0.1</span>, max: <span class="v">3055.2</span> }, coefficient_ratio: <span class="v">101840.0</span> }
 <span class="n">issues</span>: []</code></pre>
 
+    <h3>diagnostics: every coded finding and the MIP census</h3>
+    <p>All the coded model diagnostics (proven and heuristic, including the MIP big-M and propagation findings with their coefficient suggestions) plus the MIP structure census. Filters apply to everything reported, the exit code included.</p>
+    <div class="tablewrap"><table>
+      <tr><th>Option</th><th>Default</th><th>Description</th></tr>
+      <tr><td>--min-severity</td><td>all</td><td><code>info</code>, <code>warning</code> or <code>error</code></td></tr>
+      <tr><td>--certainty</td><td>all</td><td><code>proven</code> or <code>heuristic</code></td></tr>
+      <tr><td>--code</td><td>all</td><td>Only this code, e.g. <code>big-m-loose</code>; repeatable</td></tr>
+      <tr><td>--category</td><td>all</td><td><code>structural</code>, <code>numerical</code>, <code>mathematical</code> or <code>performance</code></td></tr>
+      <tr><td>--big-m-ratio</td><td>2</td><td>Smallest M / tightest-M ratio <code>big-m-loose</code> reports</td></tr>
+      <tr><td>--integrality-tolerance</td><td>1e-6</td><td>Solver integrality tolerance, for <code>big-m-integrality-leak</code></td></tr>
+      <tr><td>--propagation-rounds</td><td>3</td><td>Bound-propagation rounds (0 = declared bounds only)</td></tr>
+      <tr><td>--max-per-code</td><td>1000</td><td>Findings kept per code before a <code>diagnostics-truncated</code> note</td></tr>
+    </table></div>
+    <p>The coefficient thresholds of <code>analyze</code> and <code>--feasibility-tolerance</code> are accepted too.</p>
+<pre><code>lp_parser diagnostics model.lp --format json --pretty --min-severity warning
+lp_parser diagnostics model.lp --category performance --code big-m-loose --code big-m-unbounded</code></pre>
+    <p><code>diagnostics</code> exits 0 when no reported finding is an error, 1 when one is and 2 on failure (an unreadable file, an unknown <code>--code</code>, an out-of-range threshold).</p>
+
     <h3>diff: compare two LP or MPS files</h3>
     <div class="tablewrap"><table>
       <tr><th>Option</th><th>Default</th><th>Description</th></tr>
@@ -281,6 +299,55 @@ lp_parser convert problem.lp --format csv --output ./out</code></pre>
     <h3>solve: run an external solver</h3>
     <p>Solves with CBC (default) or GLPK, which must be on your <code>PATH</code> (<code>-s/--solver</code>). Multiple objectives, strict inequalities, quadratic terms, and indicator or general constraints are errors; SOS constraints are dropped with a warning.</p>
 <pre><code>lp_parser solve problem.lp --solver glpk --format json --pretty</code></pre>
+  </div>
+</section>
+
+<section id="agents">
+  <div class="wrap">
+    <p class="sec-label">Without an editor</p>
+    <h2>For agents<span class="dim"> and scripts</span></h2>
+    <p class="lead">Everything the language server and the TUI report is reachable from a shell: <code>lp_parser</code> for the static analysis and <code>lp-highs</code> (<code>cargo install --locked lp-highs</code>) for HiGHS. Add <code>--format json</code> to any command for machine-readable output; infinite numbers are <code>null</code>.</p>
+    <div class="tablewrap"><table>
+      <tr><th>Question</th><th>Command</th></tr>
+      <tr><td>What is wrong or loose in the model?</td><td><code>lp_parser diagnostics FILE --format json</code></td></tr>
+      <tr><td>What changed between two versions?</td><td><code>lp_parser diff OLD NEW --format json</code></td></tr>
+      <tr><td>What does the solver say?</td><td><code>lp-highs solve FILE --format json --time-limit 60 --options highs.opt</code></td></tr>
+      <tr><td>Where does the root of a MIP stand?</td><td><code>lp-highs probe FILE --format json --max-nodes 200</code></td></tr>
+      <tr><td>Why is it infeasible?</td><td><code>lp-highs diagnose FILE</code> or <code>lp-highs iis FILE</code></td></tr>
+      <tr><td>Why is it unbounded?</td><td><code>lp-highs ray FILE</code></td></tr>
+      <tr><td>How sensitive is the optimum?</td><td><code>lp-highs ranging FILE</code></td></tr>
+      <tr><td>What does presolve remove?</td><td><code>lp-highs presolve FILE</code></td></tr>
+    </table></div>
+<pre><code>lp_parser diagnostics model.lp --format json --code big-m-loose | jq '.diagnostics[] | {subject: .subject.name, fix: .suggestion}'
+lp-highs probe model.lp --format json --max-nodes 200
+lp-highs diagnose model.lp --format json</code></pre>
+
+    <h3>diagnostics JSON</h3>
+    <div class="tablewrap"><table>
+      <tr><th>Field</th><th>Meaning</th></tr>
+      <tr><td>file, summary</td><td>The path; <code>error</code>, <code>warning</code>, <code>info</code> and <code>total</code> counts of the reported findings</td></tr>
+      <tr><td>diagnostics[]</td><td><code>code</code>, <code>severity</code> (lower case), <code>category</code>, <code>certainty</code>, <code>message</code>, <code>explanation</code>, <code>subject</code> (<code>kind</code>, <code>name</code>, optional <code>variable</code>, <code>site</code>), <code>related[]</code> and, when an edit resolves it, <code>suggestion</code> (<code>coefficientOf</code>, <code>current</code>, <code>proposed</code>)</td></tr>
+      <tr><td>truncated[]</td><td><code>code</code> and <code>dropped</code> for codes that hit <code>--max-per-code</code></td></tr>
+      <tr><td>mipStructure</td><td><code>binaryVariables</code>, <code>integerVariables</code>, <code>rows[]</code> (<code>class</code>, <code>count</code>); <code>null</code> without integer variables</td></tr>
+    </table></div>
+
+    <h3>lp-highs JSON</h3>
+    <div class="tablewrap"><table>
+      <tr><th>Command</th><th>Fields</th></tr>
+      <tr><td>solve</td><td>status, objectiveValue, mipGap, timings, variables[], constraints[] (activity, dual and reduced cost for an LP, slack, binding), infeasibility, log</td></tr>
+      <tr><td>probe</td><td>measured (relaxationStatus, rootBound, boundAfterCuts, incumbent, gapAfterCuts, integerColumns, fractionalColumns, fractionalFamilies[], search), verdicts[] (heuristic), timings, notes[]</td></tr>
+      <tr><td>diagnose</td><td>status, infeasibility (method <code>iis</code> or <code>elastic</code>, constraints[], bounds[], totalViolation)</td></tr>
+      <tr><td>iis / ray / ranging / presolve</td><td>status, rows and columns / directions and suspects / costs and rows / removedRows and removedCols; plus relaxedIntegrality and durationMs</td></tr>
+    </table></div>
+
+    <h3>Exit codes</h3>
+    <div class="tablewrap"><table>
+      <tr><th>Command</th><th>0</th><th>1</th><th>2</th></tr>
+      <tr><td>lp_parser diagnostics, analyze</td><td>no error-severity finding</td><td>an error-severity finding</td><td>failure or bad flag</td></tr>
+      <tr><td>lp_parser diff</td><td>models match</td><td>models differ</td><td>failure</td></tr>
+      <tr><td>lp-highs FILE commands</td><td>a result was written (infeasible and unbounded included)</td><td>solver or internal failure</td><td>usage, unreadable file, unsupported model, bad option</td></tr>
+    </table></div>
+    <p>Ctrl-C cancels a running <code>lp-highs solve</code>, <code>probe</code> or <code>diagnose</code> and exits 130. <code>lp-highs info</code> and bare <code>lp-highs solve</code> (a JSON request on stdin) keep the editor protocol and its exit codes. See <a href="tuning-mip.html#cli">Tuning MIP models</a> for a worked loop.</p>
   </div>
 </section>
 
