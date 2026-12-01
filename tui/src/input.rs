@@ -345,6 +345,10 @@ impl App {
             KeyCode::Char('v') => self.open_source(false),
             #[cfg(feature = "editor")]
             KeyCode::Char('V') => self.open_source(true),
+            // Release binaries are built without the editor; say so rather than
+            // leave the key looking broken.
+            #[cfg(not(feature = "editor"))]
+            KeyCode::Char('v' | 'V') => self.flash_warn("The source editor is not built in: rebuild with --features editor"),
 
             // Every other single-character key is the command table's: the one
             // place a key is bound to an action, shared with the palette.
@@ -2270,5 +2274,17 @@ mod tests {
         assert_eq!(app.active_section, Section::Constraints);
         app.handle_mouse(mouse(MouseEventKind::ScrollUp));
         assert_eq!(app.active_section, Section::Variables);
+    }
+
+    #[cfg(not(feature = "editor"))]
+    #[test]
+    fn v_without_the_editor_says_so_instead_of_doing_nothing() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        app.handle_key(KeyEvent::from(KeyCode::Char('v')));
+        assert!(app.yank.message.contains("--features editor"), "{:?}", app.yank.message);
+        assert_eq!(app.yank.level, crate::app::FlashLevel::Warn);
+        app.yank.clear();
+        app.handle_key(KeyEvent::from(KeyCode::Char('V')));
+        assert!(app.yank.message.contains("not built in"));
     }
 }

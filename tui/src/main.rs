@@ -711,7 +711,7 @@ mod tests {
             "a fresh flash repaints nothing on later ticks"
         );
 
-        let later = Instant::now() + Duration::from_secs(2);
+        let later = Instant::now() + Duration::from_secs(3);
         let expired = app.yank.expire(later);
         assert!(expired, "an old flash is cleared");
         assert!(tick_needs_redraw(false, false, expired), "and its removal is painted once");

@@ -28,35 +28,42 @@ const HELP_TEXT: &[&str] = &[
     "            search match",
     "  Ctrl-d    Half page ↓                       Clipboard",
     "  Ctrl-u    Half page ↑                       ─────────",
-    "  Ctrl-f    Full page ↓                       yy      Yank name",
-    "  Ctrl-b    Full page ↑                       yo      Yank old (file 1)",
+    "  PgDn      Page ↓ (Ctrl-f)                   yy      Yank name",
+    "  PgUp      Page ↑ (Ctrl-b)                   yo      Yank old (file 1)",
     "                                              yn      Yank new (file 2)",
     "                                              Y       Yank detail",
     "                                              w       Export CSV",
     "  Ctrl-o    Jump back",
     "  Ctrl-i    Jump forward",
-    "  r       Toggle raw text view",
-    "  s       Cycle sort: name \u{2192} |\u{394}| \u{2192} rel\u{394}",
-    "  t / T   Cycle rel / abs tolerance (rebuilds diff;",
-    "          a non-preset CLI value restarts at off)",
-    "  S       Solve problem",
-    "  E       What-if: edit constraint RHS & re-solve",
-    "  P       Rewrite: presolve & compare solves",
-    "          (in the picker: l logs what our rules",
-    "           remove, H what HiGHS's presolve does)",
-    "  D       Diagnostics: why is the solve slow?",
-    "  B       Solve profile: compare HiGHS configs",
-    "  O       Probe a MIP at its root",
-    "  U       Unbounded: which variables run away?",
-    "  I       Infeasible: minimal conflicting set",
-    "  R       Ranging: how far can a coefficient move?",
-    "  Tab     Next panel (⇧Tab too)",
-    "  Enter   Go to detail",
-    "  h / l   Sidebar / Detail",
-    "  1–5     Jump to section (5: Numerics)",
-    "  < / >   Narrow / widen the sidebar",
-    "  M       Mouse capture on/off (off: select text)",
-    "  Esc     Back",
+    "",
+    "  View",
+    "  ────",
+    "  r         Toggle raw text view",
+    "  s         Cycle sort: name \u{2192} |\u{394}| \u{2192} rel\u{394}",
+    "  t / T     Cycle rel / abs tolerance (rebuilds diff;",
+    "            a non-preset CLI value restarts at off)",
+    "  Tab       Next panel (⇧Tab too)",
+    "  Enter     Go to detail",
+    "  h / l     Sidebar / Detail (← / → too)",
+    "  1–5       Jump to section (5: Numerics)",
+    "  < / >     Narrow / widen the sidebar",
+    "  M         Mouse capture on/off (off: select text)",
+    "  Esc       Back to the list; in the list, clear the filter",
+    "  :         Palette > 'Show recent messages'",
+    "",
+    "  Analyses",
+    "  ────────",
+    "  S         Solve problem",
+    "  E         What-if: edit constraint RHS & re-solve",
+    "  P         Rewrite: presolve & compare solves",
+    "            (in the picker: l logs what our rules",
+    "             remove, H what HiGHS's presolve does)",
+    "  D         Diagnostics: why is the solve slow?",
+    "  B         Solve profile: compare HiGHS configs",
+    "  O         Probe a MIP at its root",
+    "  U         Unbounded: which variables run away?",
+    "  I         Infeasible: minimal conflicting set",
+    "  R         Ranging: how far can a coefficient move?",
     "",
     "  Search (Telescope-style pop-up)",
     "  ──────────────────────────────",
@@ -108,27 +115,28 @@ const INSPECT_HELP_TEXT: &[&str] = &[
     "  [ / ]            Prev/next section              Ctrl-C  Force quit",
     "  n / N            Next / prev match",
     "  Ctrl-d / Ctrl-u  Half page ↓ / ↑                Clipboard",
-    "  Ctrl-f / Ctrl-b  Full page ↓ / ↑                ─────────",
+    "  PgDn / PgUp      Page ↓ / ↑ (Ctrl-f / Ctrl-b)   ─────────",
     "  Ctrl-o / Ctrl-i  Jump back / forward            yy      Yank name",
     "  Tab / ⇧Tab       Next panel (cycles)            Y       Yank detail",
     "  Enter            Go to detail                   w       Export CSV",
-    "  h / l            Sidebar / Detail",
+    "  h / l (← / →)    Sidebar / Detail",
     "  1–5              Jump to section (5: Numerics)",
-    "  Esc              Back",
+    "  Esc              Back to the list",
     "  < / >            Narrow / widen the sidebar",
     "  M                Mouse capture on/off (off: select text)",
+    "  :                Palette > 'Show recent messages'",
     "",
     "  Analyses",
     "  ────────",
-    "  S   Solve this model",
-    "  E   What-if: edit constraint RHS & re-solve",
-    "  P   Rewrite: presolve & compare solves",
-    "  D   Diagnostics: why is the solve slow?",
-    "  B   Solve profile: compare HiGHS configs",
-    "  O   Probe a MIP at its root",
-    "  U   Unbounded: which variables run away?",
-    "  I   Infeasible: minimal conflicting set",
-    "  R   Ranging: how far can a coefficient move?",
+    "  S         Solve this model",
+    "  E         What-if: edit constraint RHS & re-solve",
+    "  P         Rewrite: presolve & compare solves",
+    "  D         Diagnostics: why is the solve slow?",
+    "  B         Solve profile: compare HiGHS configs",
+    "  O         Probe a MIP at its root",
+    "  U         Unbounded: which variables run away?",
+    "  I         Infeasible: minimal conflicting set",
+    "  R         Ranging: how far can a coefficient move?",
     "",
     "  Search (Telescope-style pop-up)",
     "  ──────────────────────────────",
@@ -273,6 +281,26 @@ static NARROW_HELP_TEXT: LazyLock<Vec<String>> = LazyLock::new(|| stack_columns(
 /// The inspect help with its key tables stacked, for narrow terminals.
 static NARROW_INSPECT_HELP_TEXT: LazyLock<Vec<String>> = LazyLock::new(|| stack_columns(INSPECT_HELP_TEXT, &INSPECT_HELP_COLUMNS));
 
+/// The rows that list the source editor's keys, shown only when it is built in.
+const EDITOR_HELP_ROWS: &[&str] = &[
+    "  Source editor",
+    "  ─────────────",
+    "  v         Open the source at the selected entry",
+    "  V         Open the source from the top",
+    "  Enter     In the editor: back to the parsed view",
+    "",
+];
+
+/// `text` with the source editor's rows inserted before the search section
+/// when `built`; unchanged otherwise, so the help never lists keys that do
+/// nothing.
+fn with_editor_rows(mut text: Vec<String>, built: bool) -> Vec<String> {
+    if built && let Some(at) = text.iter().position(|line| line.trim_start().starts_with("Search (Telescope")) {
+        text.splice(at..at, EDITOR_HELP_ROWS.iter().map(|row| (*row).to_owned()));
+    }
+    text
+}
+
 /// Draw a centred help pop-up overlay on top of the current frame.
 ///
 /// Takes `&mut App` so the scroll offset can be clamped to the real content
@@ -291,12 +319,14 @@ pub fn draw_help(frame: &mut Frame, area: Rect, app: &mut App) {
     let wide_text = if inspect { INSPECT_HELP_TEXT } else { HELP_TEXT };
     let narrow = area.width < desired_width(wide_text);
     // Styled per draw, not cached: the lines carry theme colours, and the theme can change.
-    let (width, help_lines): (u16, Vec<Line<'static>>) = match (inspect, narrow) {
-        (false, false) => (desired_width(HELP_TEXT), style_help(HELP_TEXT)),
-        (true, false) => (desired_width(INSPECT_HELP_TEXT), style_help(INSPECT_HELP_TEXT)),
-        (false, true) => (desired_width(&NARROW_HELP_TEXT), style_help(&NARROW_HELP_TEXT)),
-        (true, true) => (desired_width(&NARROW_INSPECT_HELP_TEXT), style_help(&NARROW_INSPECT_HELP_TEXT)),
+    let text: Vec<String> = match (inspect, narrow) {
+        (false, false) => HELP_TEXT.iter().map(|line| (*line).to_owned()).collect(),
+        (true, false) => INSPECT_HELP_TEXT.iter().map(|line| (*line).to_owned()).collect(),
+        (false, true) => NARROW_HELP_TEXT.clone(),
+        (true, true) => NARROW_INSPECT_HELP_TEXT.clone(),
     };
+    let text = with_editor_rows(text, cfg!(feature = "editor"));
+    let (width, help_lines) = (desired_width(&text), style_help(&text));
 
     let popup = super::centred_rect(area, width, desired_height(help_lines.len()));
 
@@ -334,5 +364,45 @@ mod tests {
         }
         let stacked = stack_columns(HELP_TEXT, &HELP_COLUMNS);
         assert!(stacked.iter().any(|line| line.trim_start().starts_with("a   All")), "the Filters table is stacked");
+    }
+
+    /// Every direct key in the command table appears in the help of each mode
+    /// that offers the command, so a new binding cannot be left out of `?`.
+    #[test]
+    fn help_lists_every_direct_key_of_the_command_table() {
+        use crate::state::{AppMode, PaletteCommand};
+
+        // Keys that the help writes as a range or pair rather than one row each.
+        const COVERED_BY_GROUPING: &[&str] = &["1", "2", "3", "4", "5", "[", "]", "<", ">", "^o", "^i", "n", "N", "yy", "yo", "yn", "o"];
+        for (mode, text) in [(AppMode::Diff, HELP_TEXT), (AppMode::Inspect, INSPECT_HELP_TEXT)] {
+            let joined = text.join("\n");
+            for index in 0..PaletteCommand::COUNT {
+                let command = PaletteCommand::at(index);
+                let key = command.hint();
+                if key.is_empty() || (mode == AppMode::Inspect && !command.available_in_inspect()) || COVERED_BY_GROUPING.contains(&key) {
+                    continue;
+                }
+                let listed = joined.lines().any(|line| {
+                    let line = line.trim_start();
+                    line.starts_with(&format!("{key} "))
+                        || line.contains(&format!(" {key} "))
+                        || line.contains(&format!("/ {key} "))
+                        || line.contains(&format!(" {key}   "))
+                });
+                assert!(listed, "{mode:?} help does not list the key {key:?} ({})", command.label());
+            }
+        }
+    }
+
+    #[test]
+    fn the_editor_rows_appear_only_when_the_editor_is_built() {
+        let text: Vec<String> = HELP_TEXT.iter().map(|line| (*line).to_owned()).collect();
+        let without = with_editor_rows(text.clone(), false);
+        assert_eq!(without, text, "unchanged without the editor");
+        let with = with_editor_rows(text, true);
+        assert!(with.iter().any(|line| line.contains("Open the source at the selected entry")));
+        let search = with.iter().position(|line| line.contains("Search (Telescope")).expect("the search section");
+        let editor = with.iter().position(|line| line.contains("Source editor")).expect("the editor section");
+        assert!(editor < search, "the editor section sits before search");
     }
 }

@@ -91,8 +91,16 @@ pub enum FlashLevel {
     Err,
 }
 
-/// How long a flash that expires stays in the status bar.
-const FLASH_DURATION: Duration = Duration::from_millis(1500);
+/// How long a flash that expires stays in the status bar: a base time, plus
+/// time to read each character, up to a cap. A path in an export confirmation
+/// needs longer than "Yanked".
+fn flash_duration(message: &str) -> Duration {
+    const BASE: Duration = Duration::from_millis(1500);
+    const PER_CHARACTER: Duration = Duration::from_millis(40);
+    const CAP: Duration = Duration::from_secs(6);
+    let characters = u32::try_from(message.chars().count()).unwrap_or(u32::MAX);
+    (BASE + PER_CHARACTER.saturating_mul(characters)).min(CAP)
+}
 
 /// Status-bar flash state (it began as the yank confirmation, hence the name).
 pub struct YankState {
@@ -114,7 +122,7 @@ impl YankState {
     /// caller paints the frame without it. A standing error never expires.
     pub(crate) fn expire(&mut self, now: Instant) -> bool {
         let Some(raised) = self.flash else { return false };
-        if self.expires() && now.saturating_duration_since(raised) >= FLASH_DURATION {
+        if self.expires() && now.saturating_duration_since(raised) >= flash_duration(&self.message) {
             self.clear();
             return true;
         }
@@ -2615,5 +2623,12 @@ mod tests {
         assert_eq!(session.cache.len(), SOLVE_CACHE_CAPACITY, "the cache must not grow past its capacity");
         assert!(session.take_cached("file0").is_none(), "the oldest entry must be evicted");
         assert!(session.take_cached(&format!("file{SOLVE_CACHE_CAPACITY}")).is_some(), "the newest entry must survive");
+    }
+
+    #[test]
+    fn a_longer_flash_stays_longer_up_to_a_cap() {
+        assert_eq!(flash_duration(""), Duration::from_millis(1500));
+        assert!(flash_duration("Wrote a_long_file_name.csv - 12 line(s)") > flash_duration("Yanked"));
+        assert_eq!(flash_duration(&"x".repeat(10_000)), Duration::from_secs(6), "capped");
     }
 }

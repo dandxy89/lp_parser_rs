@@ -580,3 +580,37 @@ fn snapshot_raw_view_of_an_mps_entry_80x24() {
     assert!(frame_contains(&terminal, "LP files only"), "an MPS side is not reported as absent");
     assert!(!frame_contains(&terminal, "Not present"));
 }
+
+// The help text lists the source editor's keys only when it is built in, so
+// its snapshots are taken without the feature.
+#[cfg(not(feature = "editor"))]
+#[test]
+fn snapshot_diff_help_100x50() {
+    let mut app = diff_app();
+    app.show_help = true;
+    insta::assert_snapshot!(render(&mut app, 100, 50).backend());
+}
+
+#[cfg(not(feature = "editor"))]
+#[test]
+fn snapshot_diff_help_scrolled_to_view_and_analyses_80x24() {
+    let mut app = diff_app();
+    app.show_help = true;
+    app.help_scroll = 19;
+    insta::assert_snapshot!(render(&mut app, 80, 24).backend());
+}
+
+#[cfg(not(feature = "editor"))]
+#[test]
+fn snapshot_inspect_help_narrow_62x40() {
+    let mut app = inspect_app();
+    app.show_help = true;
+    insta::assert_snapshot!(render(&mut app, 62, 40).backend());
+}
+
+#[test]
+fn snapshot_minimum_terminal_60x15() {
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    insta::assert_snapshot!(render(&mut app, 60, 15).backend());
+}
