@@ -231,8 +231,8 @@ pub fn build_numerics_lines(report: &LpDiffReport) -> Vec<Line<'static>> {
 
     // Issues by severity, then the new-in-file-2 list.
     heading(&mut lines, "Issues");
-    issue_count_row(&mut lines, "File A", count_by_severity(&a.issues));
-    issue_count_row(&mut lines, "File B", count_by_severity(&b.issues));
+    issue_count_row(&mut lines, "File 1", count_by_severity(&a.issues));
+    issue_count_row(&mut lines, "File 2", count_by_severity(&b.issues));
     lines.push(Line::from(""));
 
     let file2_label = short_filename(&report.file2);
@@ -345,11 +345,11 @@ fn heading(lines: &mut Vec<Line<'static>>, title: &str) {
     lines.push(crate::widgets::heading_line(title));
 }
 
-/// Append the File A / File B column header row with a separator rule.
+/// Append the File 1 / File 2 column header row with a separator rule.
 fn column_header(lines: &mut Vec<Line<'static>>) {
     let t = theme();
     lines.push(Line::from(vec![Span::styled(
-        format!("  {:<LABEL_WIDTH$}{:>VALUE_WIDTH$}{:>VALUE_WIDTH$}", "", "File A", "File B"),
+        format!("  {:<LABEL_WIDTH$}{:>VALUE_WIDTH$}{:>VALUE_WIDTH$}", "", "File 1", "File 2"),
         Style::default().fg(t.muted).add_modifier(Modifier::BOLD),
     )]));
     lines.push(Line::from(vec![Span::styled(

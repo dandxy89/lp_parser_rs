@@ -329,7 +329,7 @@ fn section_heading(lines: &mut Vec<Line<'static>>, title: &str) {
 fn comparison_header(lines: &mut Vec<Line<'static>>, label_width: usize) {
     let t = theme();
     lines.push(Line::from(vec![Span::styled(
-        format!("  {:<label_width$}{:>12}{:>12}{:>12}", "", "File A", "File B", "Delta"),
+        format!("  {:<label_width$}{:>12}{:>12}{:>12}", "", "File 1", "File 2", "Delta"),
         Style::default().fg(t.muted).add_modifier(Modifier::BOLD),
     )]));
     lines.push(Line::from(vec![Span::styled(format!("  {}", rule_str(label_width + 36)), Style::default().fg(t.muted))]));
@@ -466,7 +466,7 @@ fn build_coefficient_table(lines: &mut Vec<Line<'static>>, a: &ProblemAnalysis, 
     let t = theme();
     // Two-column header (ranges don't have a meaningful delta)
     lines.push(Line::from(vec![Span::styled(
-        format!("  {:<W$}{:>16}{:>16}", "", "File A", "File B"),
+        format!("  {:<W$}{:>16}{:>16}", "", "File 1", "File 2"),
         Style::default().fg(t.muted).add_modifier(Modifier::BOLD),
     )]));
     lines.push(Line::from(vec![Span::styled(format!("  {}", rule_str(W + 32)), Style::default().fg(t.muted))]));
@@ -508,14 +508,14 @@ fn build_issues_section(lines: &mut Vec<Line<'static>>, report: &LpDiffReport, a
 
     // Summary counts line
     lines.push(Line::from(vec![
-        Span::styled("  File A: ", Style::default().fg(t.muted)),
+        Span::styled("  File 1: ", Style::default().fg(t.muted)),
         issue_count_span(err1, "error", t.removed),
         Span::styled(", ", Style::default().fg(t.muted)),
         issue_count_span(warn1, "warning", t.modified),
         Span::styled(", ", Style::default().fg(t.muted)),
         issue_count_span(info1, "info", t.info),
         Span::styled("  \u{2502}  ", Style::default().fg(t.muted)),
-        Span::styled("File B: ", Style::default().fg(t.muted)),
+        Span::styled("File 2: ", Style::default().fg(t.muted)),
         issue_count_span(err2, "error", t.removed),
         Span::styled(", ", Style::default().fg(t.muted)),
         issue_count_span(warn2, "warning", t.modified),
@@ -530,13 +530,13 @@ fn build_issues_section(lines: &mut Vec<Line<'static>>, report: &LpDiffReport, a
 
     lines.push(Line::from(""));
 
-    // File A issues
+    // File 1 issues
     let label_a = short_filename(&report.file1);
     for issue in &analysis1.issues {
         lines.push(format_issue_line(&label_a, issue));
     }
 
-    // File B issues
+    // File 2 issues
     let label_b = short_filename(&report.file2);
     for issue in &analysis2.issues {
         lines.push(format_issue_line(&label_b, issue));
