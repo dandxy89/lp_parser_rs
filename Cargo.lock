@@ -1520,7 +1520,6 @@ dependencies = [
  "crossterm",
  "csv",
  "frizbee",
- "highs-sys",
  "insta",
  "libc",
  "lp-highs",
