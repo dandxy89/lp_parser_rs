@@ -595,6 +595,17 @@ fn run_inspect(args: &Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync
 }
 
 /// Shared TUI lifecycle: set up the terminal, run the event loop, and restore.
+/// Whether to ask the terminal about the kitty keyboard protocol. The probe
+/// waits two seconds for a reply, which a terminal with no such protocol (a
+/// serial console, `TERM=dumb`, a bare pty) never sends: the screen stays blank
+/// that long. Windows has no `TERM`, and its terminals do answer.
+fn should_probe_keyboard(term: Option<&str>) -> bool {
+    if !cfg!(unix) {
+        return true;
+    }
+    !matches!(term, None | Some("" | "dumb" | "linux"))
+}
+
 fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Set up terminal — enable_raw_mode() must happen before EventHandler::new()
     // because the event thread immediately starts polling for key events.
@@ -605,7 +616,8 @@ fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error
     // Ctrl+i are disambiguated from Tab on supporting terminals (kitty, WezTerm,
     // Ghostty, iTerm2, foot, Windows Terminal); legacy terminals keep the old
     // encoding.
-    let keyboard_enhanced = supports_keyboard_enhancement().unwrap_or(false);
+    let keyboard_enhanced =
+        should_probe_keyboard(std::env::var("TERM").ok().as_deref()) && supports_keyboard_enhancement().unwrap_or(false);
     KEYBOARD_ENHANCED.store(keyboard_enhanced, Ordering::Relaxed);
 
     let mut stderr_handle = stderr();
@@ -672,6 +684,17 @@ fn launch_tui(mut app: App, watch: bool) -> Result<(), Box<dyn std::error::Error
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_terminal_that_cannot_answer_is_not_asked_about_the_keyboard() {
+        assert!(!should_probe_keyboard(None), "no TERM: a pty or a cron job");
+        assert!(!should_probe_keyboard(Some("")));
+        assert!(!should_probe_keyboard(Some("dumb")));
+        assert!(!should_probe_keyboard(Some("linux")), "the kernel console has no such protocol");
+        assert!(should_probe_keyboard(Some("xterm-kitty")));
+        assert!(should_probe_keyboard(Some("tmux-256color")));
+    }
 
     /// A writer the test can read back after the terminal took ownership.
     #[derive(Clone, Default)]

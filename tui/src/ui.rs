@@ -158,7 +158,7 @@ fn draw_screen(frame: &mut Frame, app: &mut App) {
     } else {
         focus_border_style(Focus::NameList, Focus::Detail)
     };
-    draw_divider_junctions(frame, main_area, detail_area.x, divider_style);
+    draw_divider_junctions(frame, main_area, detail_area.x, divider_style, app.focus);
 
     // Detail scrollbar — the sidebar has one; the detail panel deserves the
     // same position feedback without needing focus.
@@ -414,13 +414,28 @@ fn draw_status(
 ///
 /// `x` is the shared column; `area` spans both panels. The junctions take
 /// `style`, the divider's own, so they match whichever border owns it.
-fn draw_divider_junctions(frame: &mut Frame, area: Rect, x: u16, style: Style) {
+fn draw_divider_junctions(frame: &mut Frame, area: Rect, x: u16, style: Style, focus: Focus) {
     if area.height < 2 || x <= area.x || x >= area.right() {
         return;
     }
     let colour = style.fg.unwrap_or(theme().border);
-    crate::widgets::draw_junction(frame, (x, area.y), "\u{252c}", colour);
-    crate::widgets::draw_junction(frame, (x, area.bottom().saturating_sub(1)), "\u{2534}", colour);
+    let (top, bottom) = divider_junctions(theme().focus_thick, focus);
+    crate::widgets::draw_junction(frame, (x, area.y), top, colour);
+    crate::widgets::draw_junction(frame, (x, area.bottom().saturating_sub(1)), bottom, colour);
+}
+
+/// The `(top, bottom)` junction glyphs for the shared divider. Where the
+/// focused panel's border is heavy (`focus_thick`), the divider is heavy, and
+/// so is the focused panel's own top and bottom edge, while the other panel's
+/// stays light: the glyphs must carry those weights or the corner shows a seam.
+const fn divider_junctions(focus_thick: bool, focus: Focus) -> (&'static str, &'static str) {
+    match (focus_thick, focus) {
+        // The list is focused: heavy to the left of the divider.
+        (true, Focus::NameList) => ("\u{2531}", "\u{2539}"),
+        // The detail is focused: heavy to the right.
+        (true, Focus::Detail) => ("\u{2532}", "\u{253a}"),
+        _ => ("\u{252c}", "\u{2534}"),
+    }
 }
 
 /// Render a centred "terminal too small" hint for sub-minimum window sizes.
@@ -554,6 +569,21 @@ mod tests {
         let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::INFEASIBLE_LP);
         app.set_section(Section::Constraints);
         assert!(context_hints(&app).starts_with("E:what-if"), "the sidebar's section hints");
+
+    #[test]
+    fn the_divider_junctions_carry_the_weight_of_the_focused_border() {
+        assert_eq!(divider_junctions(false, Focus::Detail), ("\u{252c}", "\u{2534}"), "a light theme keeps the light tees");
+        assert_eq!(divider_junctions(true, Focus::SectionSelector), ("\u{252c}", "\u{2534}"), "nothing heavy while the tab bar has focus");
+        let (list_top, list_bottom) = divider_junctions(true, Focus::NameList);
+        let (detail_top, detail_bottom) = divider_junctions(true, Focus::Detail);
+        assert_ne!(list_top, detail_top, "heavy to the left or to the right of the divider");
+        for glyph in [list_top, list_bottom, detail_top, detail_bottom] {
+            let mut chars = glyph.chars();
+            let single = chars.next().expect("one glyph");
+            assert!(chars.next().is_none());
+            assert!(crate::glyphs::ascii_equivalent(single).is_some(), "{glyph} has an ASCII stand-in");
+        }
+    }
 
         app.focus = Focus::Detail;
         assert!(context_hints(&app).starts_with("j/k:scroll  r:raw"), "the detail panel's own keys when it has focus");

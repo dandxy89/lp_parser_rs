@@ -170,16 +170,13 @@ pub fn draw_name_list(frame: &mut Frame, area: Rect, app: &mut App) {
             let inner_width = area.width.saturating_sub(2) as usize;
             // Each row is a way into its section: it shows the digit that
             // jumps there, and a click on it does the same.
+            let changed = [counts.variables.changed(), counts.constraints.changed(), counts.objectives.changed()];
+            // All the labels abbreviate, or none: one row alone in short form reads as a typo.
+            let short = overview_needs_short_labels(changed, inner_width);
             let items: Vec<ListItem> = OVERVIEW_SECTIONS
                 .into_iter()
-                .map(|section| {
-                    let count = match section {
-                        Section::Variables => counts.variables.changed(),
-                        Section::Constraints => counts.constraints.changed(),
-                        _ => counts.objectives.changed(),
-                    };
-                    ListItem::new(overview_row(section, count, inner_width))
-                })
+                .zip(changed)
+                .map(|(section, count)| ListItem::new(overview_row(section, count, inner_width, short)))
                 .collect();
 
             let block = panel_block(Style::default().fg(t.border)).title(" Overview ");
@@ -197,16 +194,27 @@ pub fn draw_name_list(frame: &mut Frame, area: Rect, app: &mut App) {
 /// row `i` of the Overview opens `OVERVIEW_SECTIONS[i]`.
 pub const OVERVIEW_SECTIONS: [Section; 3] = [Section::Variables, Section::Constraints, Section::Objectives];
 
+/// Whether any Overview row's full label leaves no gap before its count in
+/// `width` columns, so every row should use the short label.
+fn overview_needs_short_labels(counts: [usize; 3], width: usize) -> bool {
+    /// Indent, then the digit and a space.
+    const PREFIX: usize = 2 + 2;
+    OVERVIEW_SECTIONS
+        .into_iter()
+        .zip(counts)
+        .any(|(section, count)| PREFIX + section.label().chars().count() + 1 + count.to_string().len() > width)
+}
+
 /// One Overview row: the section's shortcut digit and label on the left and
 /// its change count right-aligned to `width`, so a large count is never
 /// clipped. The label falls back to its short form when the full one would
 /// not leave a gap.
-fn overview_row(section: Section, count: usize, width: usize) -> Line<'static> {
+fn overview_row(section: Section, count: usize, width: usize, short: bool) -> Line<'static> {
     /// Indent, then the digit and a space.
     const PREFIX: usize = 2 + 2;
     let t = theme();
     let count = count.to_string();
-    let label = if PREFIX + section.label().chars().count() + 1 + count.len() <= width { section.label() } else { section.short_label() };
+    let label = if short { section.short_label() } else { section.label() };
     let pad = width.saturating_sub(PREFIX + count.len()).max(label.chars().count() + 1);
     Line::from(vec![
         Span::raw("  "),
@@ -492,9 +500,17 @@ mod tests {
 
     #[test]
     fn overview_counts_are_right_aligned_and_never_clipped() {
-        let text = |section, count, width| crate::widgets::plain(&[overview_row(section, count, width)]).trim_end_matches('\n').to_owned();
-        assert_eq!(text(Section::Variables, 590, 18), "  2 Variables  590");
-        assert_eq!(text(Section::Constraints, 12_345, 18), "  3 Cons     12345", "a label that leaves no gap is shortened");
-        assert_eq!(text(Section::Objectives, 7, 18).chars().count(), 18);
+        let text = |section, count, width, short| {
+            crate::widgets::plain(&[overview_row(section, count, width, short)]).trim_end_matches('\n').to_owned()
+        };
+        assert_eq!(text(Section::Variables, 590, 18, false), "  2 Variables  590");
+        assert_eq!(text(Section::Constraints, 12_345, 18, true), "  3 Cons     12345");
+        assert_eq!(text(Section::Objectives, 7, 18, false).chars().count(), 18);
+    }
+
+    #[test]
+    fn overview_labels_abbreviate_together() {
+        assert!(!overview_needs_short_labels([590, 7, 7], 18), "everything fits in full");
+        assert!(overview_needs_short_labels([590, 12_345, 7], 18), "one row that does not fit shortens all three");
     }
 }
