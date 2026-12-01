@@ -34,6 +34,8 @@ use crate::editor_mps::{Kind, MpsIndex};
 const SEMANTIC_DEBOUNCE: Duration = Duration::from_millis(300);
 /// Above this size the live syntax diagnostics are skipped (recomputed on save).
 const LIVE_DIAGNOSTICS_LIMIT: usize = 2 * 1024 * 1024;
+/// Above this size the background semantic pass is not run at all.
+const SEMANTIC_LIMIT: usize = 20 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -350,6 +352,12 @@ impl Editor {
 
     /// Start or collect the debounced semantic pass. Call on every tick.
     pub fn tick(&mut self) {
+        self.tick_with_limit(SEMANTIC_LIMIT);
+    }
+
+    /// [`Editor::tick`] with the size limit for the semantic pass given, so a
+    /// test needs no 20 MB string.
+    fn tick_with_limit(&mut self, semantic_limit: usize) {
         if let Some(receiver) = &self.semantic {
             match receiver.try_recv() {
                 Ok(result) => {
@@ -374,7 +382,14 @@ impl Editor {
             }
             return;
         }
-        if self.semantic.is_some() || since.elapsed() < SEMANTIC_DEBOUNCE || self.text().len() > 20 * 1024 * 1024 {
+        if self.text().len() > semantic_limit {
+            // Settled, not pending: a stale marker left set would keep the UI
+            // repainting on every tick for as long as the file stays open.
+            self.stale_since = None;
+            self.message = Some(format!("analysis off: file over {} MB", semantic_limit / (1024 * 1024)));
+            return;
+        }
+        if self.semantic.is_some() || since.elapsed() < SEMANTIC_DEBOUNCE {
             return;
         }
         self.stale_since = None;
@@ -1249,6 +1264,18 @@ mod tests {
 
     fn editor(text: &str) -> Editor {
         Editor::open(Path::new("/nonexistent/test.lp"), text, true)
+    }
+
+    /// Regression: over the size limit `tick` returned early without clearing
+    /// the pending marker, so the editor counted as busy and the UI repainted
+    /// at tick rate for ever.
+    #[test]
+    fn an_editor_over_the_analysis_limit_is_not_busy_after_a_tick() {
+        let mut e = editor(LP);
+        assert!(e.is_busy(), "a freshly opened LP file awaits its first analysis");
+        e.tick_with_limit(LP.len() - 1);
+        assert!(!e.is_busy(), "over the limit nothing is pending");
+        assert_eq!(e.message.as_deref(), Some("analysis off: file over 0 MB"));
     }
 
     fn keys(editor: &mut Editor, input: &str) -> Outcome {
