@@ -318,13 +318,16 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => self.navigate_up(),
             KeyCode::Char('g') | KeyCode::Home => self.jump_to_top(),
             KeyCode::Char('G') | KeyCode::End => self.jump_to_bottom(),
+            // A page is the focused panel's visible height, as for Ctrl-f / Ctrl-b.
+            KeyCode::PageDown => self.page_down(self.focused_panel_rows()),
+            KeyCode::PageUp => self.page_up(self.focused_panel_rows()),
 
             KeyCode::Enter => self.handle_enter(),
             KeyCode::Esc => self.handle_escape(),
 
             // h/l focus movement (left/right between sidebar and detail).
-            KeyCode::Char('l') => self.focus_detail(),
-            KeyCode::Char('h') => self.focus_sidebar(),
+            KeyCode::Char('l') | KeyCode::Right => self.focus_detail(),
+            KeyCode::Char('h') | KeyCode::Left => self.focus_sidebar(),
 
             // Unlike the palette's "Show help", the key toggles.
             KeyCode::Char('?') => {
@@ -375,13 +378,19 @@ impl App {
         }
     }
 
-    /// Handle Ctrl-modified keys. Returns `true` if the key was consumed.
-    fn handle_ctrl_key(&mut self, key: KeyEvent) -> bool {
-        let visible = match self.focus {
+    /// Rows visible inside the focused panel (its height less the border); `0`
+    /// for the tab bar, where paging does nothing.
+    fn focused_panel_rows(&self) -> usize {
+        match self.focus {
             Focus::NameList => self.layout.name_list_height.saturating_sub(2) as usize,
             Focus::Detail => self.layout.detail_height.saturating_sub(2) as usize,
             Focus::SectionSelector => 0,
-        };
+        }
+    }
+
+    /// Handle Ctrl-modified keys. Returns `true` if the key was consumed.
+    fn handle_ctrl_key(&mut self, key: KeyEvent) -> bool {
+        let visible = self.focused_panel_rows();
         match key.code {
             KeyCode::Char('d') => self.page_down(visible / 2),
             KeyCode::Char('u') => self.page_up(visible / 2),
@@ -1607,7 +1616,8 @@ impl App {
         }
     }
 
-    /// Scroll the name list by one step without touching focus.
+    /// Scroll the name list by one wheel notch ([`MOUSE_SCROLL_LINES`] rows, as
+    /// the detail panel does) without touching focus.
     /// `down` controls direction: `true` moves selection down, `false` moves up.
     fn scroll_name_list(&mut self, down: bool) {
         let len = self.name_list_len();
@@ -1616,7 +1626,7 @@ impl App {
         }
         let state = self.active_name_list_state_mut();
         let current = state.selected().unwrap_or(0);
-        let new = if down { (current + 1).min(len - 1) } else { current.saturating_sub(1) };
+        let new = if down { (current + MOUSE_SCROLL_LINES).min(len - 1) } else { current.saturating_sub(MOUSE_SCROLL_LINES) };
         state.select(Some(new));
         self.detail_scroll = 0;
     }
@@ -2145,5 +2155,54 @@ mod tests {
         app.handle_key(KeyEvent::from(KeyCode::Enter));
         assert!(app.editor.is_none(), "Enter returns to the parsed view");
         assert_eq!(app.selected_entry_name(), Some(selected.as_str()), "on the entry under the cursor");
+    }
+
+    /// An inspect app whose variable list is long enough to page through.
+    fn app_with_many_variables() -> App {
+        let terms = (0..60).map(|i| format!("v{i}")).collect::<Vec<_>>();
+        let source = format!(
+            "min\nobj: {}\nst\nc1: {} >= 1\nbounds\n{}\nend\n",
+            terms.join(" + "),
+            terms.join(" + "),
+            terms.iter().map(|v| format!("0 <= {v} <= 5")).collect::<Vec<_>>().join("\n")
+        );
+        let mut app = crate::snapshot_tests::inspect_app_from(&source);
+        app.set_section(Section::Variables);
+        app.layout.name_list_height = 12;
+        app.layout.detail_height = 12;
+        app
+    }
+
+    #[test]
+    fn page_keys_move_the_focused_list_by_its_visible_height() {
+        let mut app = app_with_many_variables();
+        assert_eq!(app.focus, Focus::NameList);
+        app.handle_key(KeyEvent::from(KeyCode::PageDown));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(10), "12 rows less the border");
+        app.handle_key(KeyEvent::from(KeyCode::PageDown));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(20));
+        app.handle_key(KeyEvent::from(KeyCode::PageUp));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(10));
+    }
+
+    #[test]
+    fn left_and_right_move_between_the_panels_like_h_and_l() {
+        let mut app = app_with_many_variables();
+        app.handle_key(KeyEvent::from(KeyCode::Right));
+        assert_eq!(app.focus, Focus::Detail, "Right is l");
+        app.handle_key(KeyEvent::from(KeyCode::Left));
+        assert_eq!(app.focus, Focus::NameList, "Left is h");
+    }
+
+    #[test]
+    fn the_wheel_moves_the_list_by_as_many_rows_as_it_scrolls_the_detail() {
+        let mut app = app_with_many_variables();
+        app.layout.name_list = ratatui::layout::Rect::new(0, 0, 30, 12);
+        let mouse = |kind| MouseEvent { kind, column: 5, row: 3, modifiers: KeyModifiers::NONE };
+        let before = app.active_name_list_state_mut().selected().unwrap_or(0);
+        app.handle_mouse(mouse(MouseEventKind::ScrollDown));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(before + MOUSE_SCROLL_LINES));
+        app.handle_mouse(mouse(MouseEventKind::ScrollUp));
+        assert_eq!(app.active_name_list_state_mut().selected(), Some(before));
     }
 }

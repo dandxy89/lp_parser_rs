@@ -147,13 +147,13 @@ In diff mode, press `w` to export the diff as `lp_diff_report_<timestamp>.csv` i
 | `G` / `End`  | Jump to bottom            |
 | `Ctrl+d`     | Half page down            |
 | `Ctrl+u`     | Half page up              |
-| `Ctrl+f`     | Full page down            |
-| `Ctrl+b`     | Full page up              |
+| `Ctrl+f` / `PgDn` | Full page down       |
+| `Ctrl+b` / `PgUp` | Full page up         |
 | `Ctrl+o`     | Jump back (jumplist)      |
 | `Ctrl+i`     | Jump forward (jumplist)   |
 | `Tab` / `Shift+Tab` | Switch between the list and the detail panel |
 | `Enter`      | Go to detail panel        |
-| `h` / `l`    | Move to sidebar / detail  |
+| `h` / `l` or `←` / `→` | Move to sidebar / detail |
 | `1`–`5`      | Jump to section by number |
 | `[` / `]`    | Previous / next section   |
 | `<` / `>`    | Narrow / widen the sidebar |
