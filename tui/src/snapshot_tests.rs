@@ -45,8 +45,13 @@ fn diff_app() -> App {
 
 /// Build a diff-mode app comparing the two given LP sources.
 pub(crate) fn diff_app_from(base: &str, changed: &str) -> App {
-    let (problem1, analysis1, line_map1, raw_text1) = parse_text(base, false, "a.lp").expect("base LP must parse");
-    let (problem2, analysis2, line_map2, raw_text2) = parse_text(changed, false, "b.lp").expect("changed LP must parse");
+    diff_app_from_format(base, changed, false)
+}
+
+/// Build a diff-mode app comparing two in-memory models, both LP or both MPS.
+fn diff_app_from_format(base: &str, changed: &str, is_mps: bool) -> App {
+    let (problem1, analysis1, line_map1, raw_text1) = parse_text(base, is_mps, "a.lp").expect("base model must parse");
+    let (problem2, analysis2, line_map2, raw_text2) = parse_text(changed, is_mps, "b.lp").expect("changed model must parse");
     let options = DiffOptions::default();
     let report = build_diff_report(&DiffInput {
         file1: "a.lp",
@@ -493,4 +498,59 @@ fn snapshot_source_view_80x24() {
     app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('3')));
     app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char('v')));
     insta::assert_snapshot!(render(&mut app, 80, 24).backend());
+}
+
+fn press(app: &mut App, keys: &str) {
+    for c in keys.chars() {
+        app.handle_key(crossterm::event::KeyEvent::from(crossterm::event::KeyCode::Char(c)));
+    }
+}
+
+#[test]
+fn snapshot_identical_files_summary_100x30() {
+    let mut app = diff_app_from(BASE_LP, BASE_LP);
+    let terminal = render(&mut app, 100, 30);
+    assert!(frame_contains(&terminal, "No differences: 5 entries compared"), "the summary says the files match");
+    insta::assert_snapshot!(terminal.backend());
+}
+
+#[test]
+fn snapshot_identical_files_constraints_100x30() {
+    let mut app = diff_app_from(BASE_LP, BASE_LP);
+    app.set_section(Section::Constraints);
+    let terminal = render(&mut app, 100, 30);
+    insta::assert_snapshot!(terminal.backend());
+    assert!(frame_contains(&terminal, "No changes (2"), "an empty list of an unchanged section says nothing changed");
+    assert!(!frame_contains(&terminal, "Filtered out"));
+}
+
+#[test]
+fn a_filter_that_hides_changes_still_says_filtered_out() {
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    app.set_filter(crate::state::DiffFilter::Renamed);
+    let terminal = render(&mut app, 100, 30);
+    assert!(frame_contains(&terminal, "Filtered out"));
+}
+
+#[test]
+fn snapshot_search_without_results_in_diff_mode_100x30() {
+    let mut app = diff_app_from(BASE_LP, BASE_LP);
+    press(&mut app, "/c1");
+    let terminal = render(&mut app, 100, 30);
+    insta::assert_snapshot!(terminal.backend());
+    assert!(frame_contains(&terminal, "No changed entry matches"));
+}
+
+const BASE_MPS: &str = "NAME T\nROWS\n N OBJ\n G C1\nCOLUMNS\n    X  OBJ  2  C1  1\n    Y  OBJ  3  C1  1\nRHS\n    RHS  C1  2\nBOUNDS\n UP BND X 10\n UP BND Y 10\nENDATA\n";
+
+#[test]
+fn snapshot_raw_view_of_an_mps_entry_80x24() {
+    let mut app = diff_app_from_format(BASE_MPS, &BASE_MPS.replace("C1  2", "C1  3"), true);
+    app.set_section(Section::Constraints);
+    press(&mut app, "r");
+    let terminal = render(&mut app, 80, 24);
+    insta::assert_snapshot!(terminal.backend());
+    assert!(frame_contains(&terminal, "LP files only"), "an MPS side is not reported as absent");
+    assert!(!frame_contains(&terminal, "Not present"));
 }

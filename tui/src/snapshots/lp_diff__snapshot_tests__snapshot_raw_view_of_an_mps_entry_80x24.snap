@@ -1,0 +1,28 @@
+---
+source: tui/src/snapshot_tests.rs
+expression: terminal.backend()
+---
+" 1 Summary │ 2 Variables │ 3 Constraints ~1 │ 4 Objectives │ 5 Numerics         "
+"╭ 1/1 constraints ─┬ Raw Text · r:parsed ──────────────────────────────────────╮"
+"│▍ [~] C1          │ File 1                      │ File 2                      │"
+"│                  │                             │                             │"
+"│                  │ [Raw text: LP files only]   │ [Raw text: LP files only]   │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"│                  │                             │                             │"
+"╰──────────────────┴───────────────────────────────────────────────────────────╯"
+" 1 change  │  +0 -0 ~1  │  filter:All (1)            E:what-if · r:raw · ?:help "

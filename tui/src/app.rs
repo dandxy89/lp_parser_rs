@@ -30,6 +30,7 @@ use crate::state::{
 };
 pub use crate::state::{AppMode, DiffFilter, Focus, SearchResult, Section, SectionViewState};
 use crate::watch::{WatchSession, WatchState};
+use crate::widgets::raw_diff::RawText;
 
 /// State for the `Ctrl+P` command palette overlay.
 pub struct CommandPaletteState {
@@ -1137,11 +1138,13 @@ impl App {
 
     /// Extract raw LP text for the currently selected entry from both files.
     ///
-    /// Returns `(old_text, new_text)` where each is `None` if the entry
-    /// does not exist in that file or is a variable (not supported).
-    pub fn extract_raw_texts(&self) -> (Option<&str>, Option<&str>) {
+    /// Returns `(old_text, new_text)`: [`RawText::Absent`] where the entry does
+    /// not exist in that file (or is a variable, which has no raw view), and
+    /// [`RawText::Unavailable`] where it exists but the format (MPS) keeps no
+    /// source positions.
+    pub fn extract_raw_texts(&self) -> (RawText<'_>, RawText<'_>) {
         let Some(entry_index) = self.selected_entry_index() else {
-            return (None, None);
+            return (RawText::Absent, RawText::Absent);
         };
         match self.active_section {
             Section::Constraints => {
@@ -1158,24 +1161,28 @@ impl App {
                 let new = Self::lookup_objective_text(name, &self.problem2, &self.raw_text2);
                 (old, new)
             }
-            _ => (None, None),
+            _ => (RawText::Absent, RawText::Absent),
         }
     }
 
     /// Look up a constraint by name in a problem and extract its raw text.
-    fn lookup_constraint_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> Option<&'a str> {
-        let name_id = problem.name_id(name)?;
-        let constraint = problem.constraints.get(&name_id)?;
-        let offset = constraint.byte_offset()?;
-        Some(crate::widgets::raw_diff::extract_entry_text(raw_text, offset))
+    fn lookup_constraint_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> RawText<'a> {
+        let Some(constraint) = problem.name_id(name).and_then(|id| problem.constraints.get(&id)) else {
+            return RawText::Absent;
+        };
+        constraint
+            .byte_offset()
+            .map_or(RawText::Unavailable, |offset| RawText::Text(crate::widgets::raw_diff::extract_entry_text(raw_text, offset)))
     }
 
     /// Look up an objective by name in a problem and extract its raw text.
-    fn lookup_objective_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> Option<&'a str> {
-        let name_id = problem.name_id(name)?;
-        let objective = problem.objectives.get(&name_id)?;
-        let offset = objective.byte_offset?;
-        Some(crate::widgets::raw_diff::extract_entry_text(raw_text, offset))
+    fn lookup_objective_text<'a>(name: &str, problem: &LpProblem, raw_text: &'a str) -> RawText<'a> {
+        let Some(objective) = problem.name_id(name).and_then(|id| problem.objectives.get(&id)) else {
+            return RawText::Absent;
+        };
+        objective
+            .byte_offset
+            .map_or(RawText::Unavailable, |offset| RawText::Text(crate::widgets::raw_diff::extract_entry_text(raw_text, offset)))
     }
 
     /// Switch the active palette and rebuild everything that cached styled text.

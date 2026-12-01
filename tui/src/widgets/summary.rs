@@ -28,6 +28,14 @@ pub fn build_summary_lines(
     let mut lines: Vec<Line<'static>> = Vec::with_capacity(64);
 
     build_header(&mut lines, report);
+    let totals = summary.aggregate_counts();
+    // A table of zeros does not say the files match; say it.
+    if summary.total_changes() == 0 && report.name_changed.is_none() && report.sense_changed.is_none() {
+        lines.push(Line::from(Span::styled(
+            format!("  No differences: {} compared", crate::format::plural(totals.total(), "entry", "entries")),
+            Style::default().fg(theme().text),
+        )));
+    }
     lines.push(Line::from(""));
     let show_renamed = summary.aggregate_counts().renamed > 0;
     build_column_headings(&mut lines, show_renamed);

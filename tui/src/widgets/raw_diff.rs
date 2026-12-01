@@ -12,14 +12,25 @@ use ratatui::widgets::Paragraph;
 use crate::theme::theme;
 use crate::widgets::panel_block;
 
+/// The raw text of an entry in one file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RawText<'a> {
+    /// The entry's source text.
+    Text(&'a str),
+    /// The file has no such entry.
+    Absent,
+    /// The entry exists but the file's format keeps no source positions (MPS).
+    Unavailable,
+}
+
 /// Render a side-by-side raw text diff into `area`.
 ///
 /// Returns the maximum line count across both columns (used for scroll clamping).
 pub fn draw_raw_diff(
     frame: &mut Frame,
     area: Rect,
-    old_text: Option<&str>,
-    new_text: Option<&str>,
+    old_text: RawText<'_>,
+    new_text: RawText<'_>,
     scroll: usize,
     border_style: Style,
 ) -> usize {
@@ -61,11 +72,11 @@ pub fn draw_raw_diff(
 }
 
 /// Build styled lines for a single column.
-fn build_column_lines<'a>(text: Option<&str>, label: &str) -> Vec<Line<'a>> {
+fn build_column_lines<'a>(text: RawText<'_>, label: &str) -> Vec<Line<'a>> {
     let t = theme();
 
     match text {
-        Some(content) if !content.trim().is_empty() => {
+        RawText::Text(content) if !content.trim().is_empty() => {
             let header_style = Style::default().fg(t.accent).add_modifier(Modifier::BOLD);
             let text_style = Style::default().fg(t.text);
 
@@ -75,13 +86,10 @@ fn build_column_lines<'a>(text: Option<&str>, label: &str) -> Vec<Line<'a>> {
             }
             lines
         }
-        _ => {
+        other => {
             let muted_style = Style::default().fg(t.muted);
-            vec![
-                Line::from(Span::styled(format!(" {label}"), muted_style)),
-                Line::default(),
-                Line::from(Span::styled(" [Not present in this file]", muted_style)),
-            ]
+            let note = if other == RawText::Unavailable { " [Raw text: LP files only]" } else { " [Not present in this file]" };
+            vec![Line::from(Span::styled(format!(" {label}"), muted_style)), Line::default(), Line::from(Span::styled(note, muted_style))]
         }
     }
 }

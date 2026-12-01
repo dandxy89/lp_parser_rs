@@ -223,21 +223,44 @@ fn overview_row(section: Section, count: usize, width: usize) -> Line<'static> {
 fn draw_section_entry_list(frame: &mut Frame, area: Rect, app: &mut App, section: Section, border_style: Style) {
     debug_assert!(section.list_index().is_some(), "draw_section_entry_list called for static section {section:?}");
     let focused = app.focus == Focus::NameList;
-    let (section_label, total_count) = match section {
-        Section::Variables => ("variables", app.report.variables.counts.total()),
-        Section::Constraints => ("constraints", app.report.constraints.counts.total()),
-        Section::Objectives => ("objectives", app.report.objectives.counts.total()),
+    let (section_label, counts) = match section {
+        Section::Variables => ("variables", app.report.variables.counts),
+        Section::Constraints => ("constraints", app.report.constraints.counts),
+        Section::Objectives => ("objectives", app.report.objectives.counts),
         Section::Summary | Section::Numerics => return,
     };
+    let (total_count, changed_count, unchanged_count) = (counts.total(), counts.changed(), counts.unchanged);
     let idx = section.list_index().expect("list section has a list_index");
     let sort_label = app.sort_mode.label();
     let (filtered, cached_lines, state) = app.section_states[idx].indices_lines_and_state_mut();
     draw_entry_name_list(
         frame,
         area,
-        &NameListParams { filtered_indices: filtered, cached_lines, section_label, total_count, border_style, sort_label, focused },
+        &NameListParams {
+            filtered_indices: filtered,
+            cached_lines,
+            section_label,
+            total_count,
+            changed_count,
+            unchanged_count,
+            border_style,
+            sort_label,
+            focused,
+        },
         state,
     );
+}
+
+/// Why a name list is empty: nothing exists, nothing changed, or the filter
+/// hides what did.
+fn empty_list_message(params: &NameListParams<'_>) -> String {
+    if params.total_count == 0 {
+        format!("No {}", params.section_label)
+    } else if params.changed_count == 0 {
+        format!("No changes ({} unchanged)", params.unchanged_count)
+    } else {
+        "Filtered out; a clears the filter".to_owned()
+    }
 }
 
 /// Parameters for rendering a section's name list in the sidebar.
@@ -247,6 +270,10 @@ pub struct NameListParams<'a> {
     pub cached_lines: &'a [Line<'static>],
     pub section_label: &'a str,
     pub total_count: usize,
+    /// Entries that differ in any way (all of them, whatever the filter hides).
+    pub changed_count: usize,
+    /// Entries identical in both files; never listed in diff mode.
+    pub unchanged_count: usize,
     pub border_style: Style,
     /// Active sort indicator (e.g. "sort:|Δ|"). `None` for the default name sort.
     pub sort_label: Option<&'a str>,
@@ -289,8 +316,7 @@ fn draw_entry_name_list(frame: &mut Frame, area: Rect, params: &NameListParams<'
 
     if total_items == 0 || inner_height == 0 {
         let note = if total_items == 0 && inner_height > 0 {
-            let text = if params.total_count > 0 { "Filtered out; a clears the filter" } else { "No entries" };
-            Paragraph::new(Line::styled(text, Style::default().fg(theme().muted))).wrap(Wrap { trim: true })
+            Paragraph::new(Line::styled(empty_list_message(params), Style::default().fg(theme().muted))).wrap(Wrap { trim: true })
         } else {
             Paragraph::new("")
         };
@@ -385,7 +411,10 @@ pub fn draw_empty_detail(frame: &mut Frame, area: Rect, message: &str, border_st
     }
     let t = theme();
     let block = panel_block(border_style).title(" Detail ");
-    let paragraph = Paragraph::new(Line::from(Span::styled(format!("  {message}"), Style::default().fg(t.muted)))).block(block);
+    // Wrapped: a long message (the search pop-up's "nothing changed matches") must not be cut off.
+    let paragraph = Paragraph::new(Line::from(Span::styled(format!("  {message}"), Style::default().fg(t.muted))))
+        .wrap(Wrap { trim: true })
+        .block(block);
     frame.render_widget(paragraph, area);
 }
 

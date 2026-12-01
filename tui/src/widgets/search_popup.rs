@@ -215,13 +215,28 @@ fn build_highlighted_name_owned(name: &str, match_indices: &[usize], base_style:
     spans
 }
 
+/// What to say when a query finds nothing. In diff mode only changed entries
+/// are searched, so "No results" would read as "that entry does not exist".
+fn no_results_message(app: &App) -> String {
+    if app.mode != crate::state::AppMode::Diff || app.search_popup.query.value().is_empty() {
+        return "No results".to_owned();
+    }
+    let unchanged =
+        app.report.variables.counts.unchanged + app.report.constraints.counts.unchanged + app.report.objectives.counts.unchanged;
+    match unchanged {
+        0 => "No results".to_owned(),
+        1 => "No changed entry matches; 1 unchanged entry is not listed".to_owned(),
+        n => format!("No changed entry matches; {n} unchanged entries are not listed"),
+    }
+}
+
 /// Draw the detail preview on the right side of the pop-up.
 fn draw_detail_preview(frame: &mut Frame, area: Rect, app: &App) {
     let t = theme();
     let border_style = Style::default().fg(t.muted);
 
     if app.search_popup.results.is_empty() {
-        sidebar::draw_empty_detail(frame, area, "No results", border_style);
+        sidebar::draw_empty_detail(frame, area, &no_results_message(app), border_style);
         return;
     }
 
