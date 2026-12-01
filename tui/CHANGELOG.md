@@ -1,5 +1,26 @@
 # Changelog
 
+## [4.3.0](https://github.com/dandxy89/lp_parser_rs/compare/lp_diff-v4.2.0...lp_diff-v4.3.0) (2026-12-01)
+
+
+### Documentation
+
+* MIP tuning guide and site updates ([6c307b0](https://github.com/dandxy89/lp_parser_rs/commit/6c307b0d710f3961b13658f23cda6d26e61bf29e))
+
+
+### Features
+
+* **analysis:** static MIP structure diagnostics ([2827428](https://github.com/dandxy89/lp_parser_rs/commit/282742835d7bdf78017dc86f953df566050e04fc))
+* **cli:** expose diagnostics and lp-highs file subcommands ([fd92327](https://github.com/dandxy89/lp_parser_rs/commit/fd92327fcfa7187e9e6755a15fb06426520408e1))
+* **config:** layered TOML settings for the CLI, LSP and TUI ([1a2a899](https://github.com/dandxy89/lp_parser_rs/commit/1a2a899e00320c99a5de96b255e446729383a856))
+* **solver:** MIP root probe in lp-highs, the TUI, the LSP and VS Code ([586edda](https://github.com/dandxy89/lp_parser_rs/commit/586edda359de8e2d4d5ae3fc71615ddf523a131b))
+* **tui:** usability, performance and legibility pass, plus a captioned MIP demo ([a964ff0](https://github.com/dandxy89/lp_parser_rs/commit/a964ff0573b8d6e18b7542ecdba3574ecf02c82a))
+
+
+### Bug Fixes
+
+* **tui:** drop unused highs-sys dependency ([049bc62](https://github.com/dandxy89/lp_parser_rs/commit/049bc62724eafb3c77ae5d7f3203800016b6e46f))
+
 ## [4.2.0](https://github.com/dandxy89/lp_parser_rs/compare/lp_diff-v4.1.2...lp_diff-v4.2.0) (2026-11-21)
 
 
