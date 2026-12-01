@@ -1,0 +1,17 @@
+# .lp.toml at the repository root: shared by lp_parser, lp_diff, lp-lsp and lp-highs
+[diagnostics]
+big_m_min_ratio = 1.5          # report M values 1.5x looser than needed, not 2x
+propagation_rounds = 5
+disabled = ["singleton-row"]   # a house style: bounds are written as rows
+max_per_code = 200
+
+[solver]
+time_limit = 120.0
+probe_time_limit = 45.0
+
+[solver.options]
+threads = 4
+mip_rel_gap = 0.01
+
+[diff]
+abs_tol = 1e-9
