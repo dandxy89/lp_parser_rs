@@ -66,7 +66,7 @@ Exit codes: `0` on success, `1` for a runtime error (missing file, bad option va
 Given one file, the same five sections describe that model rather than a comparison:
 
 - Summary: file path, problem name, sense, per-section counts, and the structural analysis (dimensions, variable/constraint types, coefficient scaling, issues).
-- Variables, Constraints, Objectives: every entry in the model, listed plainly (no diff badges). The detail panel shows the full entry: coefficients with names, operator and RHS, bounds and variable type, or SOS weights.
+- Variables, Constraints, Objectives: every entry in the model, listed plainly (no diff badges). The detail panel shows the full entry: coefficients with names, operator and RHS, bounds and variable type, or SOS weights. A variable's detail also lists its objective coefficients and the constraints it appears in (the first 100 by name, then a count).
 - Numerics: the numerical conditioning view.
 
 Search (`/`), the command palette (`Ctrl+p`), the HiGHS solver (`S`, which solves the model directly with no file picker), the analyses (`E`, `P`, `D`, `B`, `U`, `I`, `R`), CSV export (`w`) and `--watch` all work. Diff-only actions do nothing but show a status-bar hint: the kind filters (`a`/`+`/`-`/`m`/`=`), ignore-order (`o`), sort cycling (`s`), tolerance cycling (`t`/`T`), the raw side-by-side view (`r`) and the per-file yanks (`yo`/`yn`). The help pop-up and the palette leave them out.

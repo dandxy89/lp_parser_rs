@@ -462,7 +462,9 @@ fn draw_inspect_detail(frame: &mut Frame, area: Rect, app: &App, entry_index: us
     match app.active_section {
         Section::Variables => {
             debug_assert!(entry_index < app.report.variables.entries.len(), "variable entry_index {entry_index} out of bounds");
-            detail::render_inspect_variable(frame, area, &app.report.variables.entries[entry_index], border_style, scroll)
+            let entry = &app.report.variables.entries[entry_index];
+            let usage = app.variable_usage.as_ref().map(|usage| usage.of(&app.report, &entry.name));
+            detail::render_inspect_variable(frame, area, entry, usage.as_ref(), border_style, scroll)
         }
         Section::Constraints => {
             debug_assert!(entry_index < app.report.constraints.entries.len(), "constraint entry_index {entry_index} out of bounds");
@@ -494,6 +496,10 @@ fn draw_detail_panel(frame: &mut Frame, area: ratatui::layout::Rect, app: &mut A
     } else if let Some(entry_index) = app.selected_entry_index() {
         // Inspect mode renders each entry as a neutral single-model view.
         if app.mode == AppMode::Inspect {
+            // A variable's detail lists the constraints it appears in, which needs the index built once.
+            if app.active_section == Section::Variables && app.variable_usage.is_none() {
+                app.variable_usage = Some(crate::inspect_model::VariableUsage::build(&app.report));
+            }
             draw_inspect_detail(frame, area, app, entry_index, border_style)
         } else {
             // Check for raw view mode on supported sections (Constraints, Objectives).
@@ -565,12 +571,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hints_follow_the_layer_that_takes_the_keys() {
-        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::INFEASIBLE_LP);
-        app.set_section(Section::Constraints);
-        assert!(context_hints(&app).starts_with("E:what-if"), "the sidebar's section hints");
-
-    #[test]
     fn the_divider_junctions_carry_the_weight_of_the_focused_border() {
         assert_eq!(divider_junctions(false, Focus::Detail), ("\u{252c}", "\u{2534}"), "a light theme keeps the light tees");
         assert_eq!(divider_junctions(true, Focus::SectionSelector), ("\u{252c}", "\u{2534}"), "nothing heavy while the tab bar has focus");
@@ -584,6 +584,12 @@ mod tests {
             assert!(crate::glyphs::ascii_equivalent(single).is_some(), "{glyph} has an ASCII stand-in");
         }
     }
+
+    #[test]
+    fn hints_follow_the_layer_that_takes_the_keys() {
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::INFEASIBLE_LP);
+        app.set_section(Section::Constraints);
+        assert!(context_hints(&app).starts_with("E:what-if"), "the sidebar's section hints");
 
         app.focus = Focus::Detail;
         assert!(context_hints(&app).starts_with("j/k:scroll  r:raw"), "the detail panel's own keys when it has focus");

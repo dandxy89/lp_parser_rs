@@ -685,21 +685,64 @@ pub fn inspect_header(entity_label: &str, name: &str) -> Vec<Line<'static>> {
 
 /// Build the content lines of an inspect (single-file) variable detail panel:
 /// type and bounds, all in the neutral text colour.
-pub fn build_inspect_variable(entry: &VariableDiffEntry) -> Vec<Line<'static>> {
+pub fn build_inspect_variable(entry: &VariableDiffEntry, usage: Option<&crate::inspect_model::VariableUse<'_>>) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
     // Inspect entries always carry the single-file value on the `new` side.
     if let Some(variable_type) = entry.new_type.as_ref() {
         render_variable_type_info(&mut lines, variable_type, text());
     }
+    if let Some(usage) = usage {
+        push_variable_usage(&mut lines, usage);
+    }
     lines
 }
 
+/// Where the variable is used: its objective coefficients, then the
+/// constraints it appears in (the first few by name, the rest counted).
+fn push_variable_usage(lines: &mut Vec<Line<'static>>, usage: &crate::inspect_model::VariableUse<'_>) {
+    lines.push(Line::from(""));
+    for (objective, coefficient) in &usage.objectives {
+        lines.push(Line::from(vec![
+            Span::styled("  Objective: ", muted()),
+            Span::styled(format!("{coefficient}"), text()),
+            Span::styled(format!("  in {objective}"), muted()),
+        ]));
+    }
+    if usage.objectives.is_empty() {
+        lines.push(Line::from(vec![Span::styled("  Objective: ", muted()), Span::styled("not in the objective", muted())]));
+    }
+    if usage.constraint_total == 0 {
+        lines.push(Line::from(vec![Span::styled("  Constraints: ", muted()), Span::styled("none", muted())]));
+        return;
+    }
+    lines.push(Line::from(vec![
+        Span::styled("  Appears in ", muted()),
+        Span::styled(crate::format::plural(usage.constraint_total, "constraint", "constraints"), bold_text()),
+        Span::styled(":", muted()),
+    ]));
+    let width = usage.constraints.iter().map(|(name, _)| unicode_width::UnicodeWidthStr::width(*name)).max().unwrap_or(0).min(40);
+    for (name, coefficient) in &usage.constraints {
+        lines.push(Line::from(vec![Span::styled(name_cell(name, width), text()), Span::styled(format!("{coefficient}"), muted())]));
+    }
+    if usage.constraint_total > usage.constraints.len() {
+        lines
+            .push(Line::from(Span::styled(format!("    \u{2026} and {} more", usage.constraint_total - usage.constraints.len()), muted())));
+    }
+}
+
 /// Render an inspect (single-file) variable detail panel. Returns the total content line count.
-pub fn render_inspect_variable(frame: &mut Frame, area: Rect, entry: &VariableDiffEntry, border_style: Style, scroll: usize) -> usize {
+pub fn render_inspect_variable(
+    frame: &mut Frame,
+    area: Rect,
+    entry: &VariableDiffEntry,
+    usage: Option<&crate::inspect_model::VariableUse<'_>>,
+    border_style: Style,
+    scroll: usize,
+) -> usize {
     if area.width == 0 || area.height == 0 {
         return 0;
     }
-    let content = PanelLines::whole(build_inspect_variable(entry));
+    let content = PanelLines::whole(build_inspect_variable(entry, usage));
     render_windowed_panel(frame, area, detail_title("Variable", &entry.name, None, false, area.width), content, border_style, scroll)
 }
 
@@ -1307,6 +1350,21 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn percent_change_is_left_blank_for_a_sign_flip_or_a_huge_ratio() {
+        use crate::detail_model::CoefficientRow;
+        let row = |old: f64, new: f64| CoefficientRow {
+            variable: "x".to_owned(),
+            old_value: Some(old),
+            new_value: Some(new),
+            change_kind: Some(DiffKind::Modified),
+        };
+        assert_eq!(side_by_side_cells(&row(10.0, 12.0))[3].as_deref(), Some("+20.0%"));
+        assert_eq!(side_by_side_cells(&row(1.0, -66.0))[3], None, "a sign flip has no meaningful ratio");
+        assert_eq!(side_by_side_cells(&row(1.0, 50.0))[3], None, "nor does a jump past 999%");
+        assert!(side_by_side_cells(&row(1.0, -66.0))[2].is_some(), "the absolute change stays");
+    }
+
     /// The windowed renderers must draw exactly what rendering every line and
     /// scrolling the paragraph would, at every scroll offset.
     #[test]
@@ -1350,21 +1408,6 @@ mod tests {
             terminal.draw(|frame| f(frame)).expect("draw must succeed");
             terminal.backend().buffer().clone()
         };
-    #[test]
-    fn percent_change_is_left_blank_for_a_sign_flip_or_a_huge_ratio() {
-        use crate::detail_model::CoefficientRow;
-        let row = |old: f64, new: f64| CoefficientRow {
-            variable: "x".to_owned(),
-            old_value: Some(old),
-            new_value: Some(new),
-            change_kind: Some(DiffKind::Modified),
-        };
-        assert_eq!(side_by_side_cells(&row(10.0, 12.0))[3].as_deref(), Some("+20.0%"));
-        assert_eq!(side_by_side_cells(&row(1.0, -66.0))[3], None, "a sign flip has no meaningful ratio");
-        assert_eq!(side_by_side_cells(&row(1.0, 50.0))[3], None, "nor does a jump past 999%");
-        assert!(side_by_side_cells(&row(1.0, -66.0))[2].is_some(), "the absolute change stays");
-    }
-
         let style = Style::default();
 
         for scroll in [0_u16, 1, 2, 3, 4, 5, 17, 150, 290, 300] {

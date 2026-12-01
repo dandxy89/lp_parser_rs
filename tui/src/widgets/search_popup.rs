@@ -295,7 +295,8 @@ fn draw_detail_preview_inner(frame: &mut Frame, area: Rect, app: &App) {
         Section::Variables => {
             if let Some(entry) = app.report.variables.entries.get(result.entry_index) {
                 if inspect {
-                    detail::render_inspect_variable(frame, area, entry, border_style, scroll);
+                    let usage = app.variable_usage.as_ref().map(|usage| usage.of(&app.report, &entry.name));
+                    detail::render_inspect_variable(frame, area, entry, usage.as_ref(), border_style, scroll);
                 } else {
                     detail::render_variable_detail(frame, area, entry, border_style, scroll);
                 }
@@ -439,7 +440,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn rows_in_view_work_out_their_own_fuzzy_highlights() {
         let names = vec!["cap_plant".to_owned()];
         let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true, Some("pl"));
@@ -452,6 +452,7 @@ mod tests {
         assert_eq!(marked, ["pl"], "the matched characters are underlined: {lines:?}");
     }
 
+    #[test]
     fn test_out_of_range_match_indices_are_ignored() {
         let spans = build_highlighted_name_owned("ab", &[1, 5], Style::default());
         assert_eq!(highlighted(&spans), ["b"]);

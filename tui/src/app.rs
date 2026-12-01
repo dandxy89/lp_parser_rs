@@ -511,6 +511,9 @@ pub struct App {
 
     /// Pre-built flat haystack for the search pop-up (built once in `App::new`).
     pub(crate) search_haystack: Vec<HaystackEntry>,
+    /// Which constraints each variable appears in (inspect mode), built when a
+    /// variable's detail is first drawn and dropped when the report is rebuilt.
+    pub variable_usage: Option<crate::inspect_model::VariableUsage>,
 
     /// Re-usable buffer for fuzzy search name references, avoiding per-keystroke `Vec` allocation.
     /// Rebuilt when the haystack changes (indices correspond 1:1 with `search_haystack`).
@@ -859,10 +862,10 @@ impl App {
                 visible: false,
                 query: tui_input::Input::default(),
                 results: Vec::new(),
+                computed_for: None,
                 selected: 0,
                 scroll: 0,
                 regex_error: None,
-                computed_for: None,
             },
             last_search: Vec::new(),
             last_search_cursor: 0,
@@ -877,6 +880,7 @@ impl App {
             detail_view: DetailView::default(),
             search_name_buffer: names,
             search_haystack: haystack,
+            variable_usage: None,
             search_content_buffer: Vec::new(),
             coeff_row_cache: None,
             summary_lines,
@@ -1113,12 +1117,15 @@ impl App {
         self.search_name_buffer = names;
         self.search_content_buffer.clear();
 
+        // The pop-up's results index the old haystack.
+        self.search_popup.computed_for = None;
+
         // The `n`/`N` repeat list holds entry indices into the old report.
         self.last_search.clear();
         self.last_search_cursor = 0;
 
-        // The pop-up's results index the old haystack.
-        self.search_popup.computed_for = None;
+        // The variable usage index describes the old report.
+        self.variable_usage = None;
 
         // Summary lines + cached summary (respects the active ignore_order setting).
         self.rebuild_summary();
@@ -2161,22 +2168,22 @@ impl App {
             "haystack must be populated when report has entries"
         );
 
-        self.search_popup.results.clear();
-        self.search_popup.selected = 0;
-        self.search_popup.scroll = 0;
-        self.search_popup.regex_error = None;
-
-        if self.search_popup.query.value().is_empty() {
-            self.populate_all_search_results();
         // A query that extends the last one can only lose results, so it searches
         // those instead of every entry.
         let candidates = self.narrowing_candidates();
 
+        self.search_popup.results.clear();
+        self.search_popup.selected = 0;
+        self.search_popup.scroll = 0;
+        self.search_popup.regex_error = None;
+        self.search_popup.computed_for = Some(self.search_popup.query.value().to_owned());
+
+        if self.search_popup.query.value().is_empty() {
+            self.populate_all_search_results();
             return;
         }
 
         // Parse mode and pattern. For fuzzy mode, the pattern is always the full
-        self.search_popup.computed_for = Some(self.search_popup.query.value().to_owned());
         // query (no prefix), so we can use the query length to detect that case
         // without holding a borrow across mutable calls.
         let mode = search::parse_query(self.search_popup.query.value()).0;
@@ -2191,13 +2198,6 @@ impl App {
         }
     }
 
-    /// Populate search results with all entries (no query filter).
-    fn populate_all_search_results(&mut self) {
-        for (haystack_index, entry) in self.search_haystack.iter().enumerate() {
-            self.search_popup.results.push(SearchResult {
-                section: entry.section,
-                entry_index: entry.index,
-                match_indices: Vec::new(),
     /// The haystack indices the current query can match, when it extends the
     /// query the results were computed for (ascending, so ties rank as they
     /// would over the whole haystack).
@@ -2220,6 +2220,13 @@ impl App {
         Some(candidates)
     }
 
+    /// Populate search results with all entries (no query filter).
+    fn populate_all_search_results(&mut self) {
+        for (haystack_index, entry) in self.search_haystack.iter().enumerate() {
+            self.search_popup.results.push(SearchResult {
+                section: entry.section,
+                entry_index: entry.index,
+                match_indices: Vec::new(),
                 haystack_index,
                 kind: entry.kind,
             });
@@ -2266,13 +2273,6 @@ impl App {
         }
     }
 
-    /// Populate search results using regex or substring matching.
-    ///
-    /// Must not be called for fuzzy mode — that uses `populate_fuzzy_results` instead.
-    fn populate_filtered_results(&mut self, candidates: Option<&[usize]>) {
-        debug_assert!(
-            !matches!(search::parse_query(self.search_popup.query.value()).0, SearchMode::Fuzzy),
-            "populate_filtered_results called with Fuzzy query; use populate_fuzzy_results instead"
     /// The haystack indices to test: the narrowed `candidates`, or all `len`.
     fn haystack_range(candidates: Option<&[usize]>, len: usize) -> impl Iterator<Item = usize> + '_ {
         let all = candidates.is_none().then_some(0..len).into_iter().flatten();
@@ -2280,6 +2280,13 @@ impl App {
         all.chain(narrowed)
     }
 
+    /// Populate search results using regex or substring matching.
+    ///
+    /// Must not be called for fuzzy mode — that uses `populate_fuzzy_results` instead.
+    fn populate_filtered_results(&mut self, candidates: Option<&[usize]>) {
+        debug_assert!(
+            !matches!(search::parse_query(self.search_popup.query.value()).0, SearchMode::Fuzzy),
+            "populate_filtered_results called with Fuzzy query; use populate_fuzzy_results instead"
         );
         let compiled = CompiledSearch::compile(self.search_popup.query.value());
         // Surface an invalid regex to the pop-up UI — it would otherwise
@@ -2532,13 +2539,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn inspect_mode_reloads_the_one_file_once_and_builds_the_report_off_thread() {
-        let dir = scratch_files("reload_inspect", &[("m.lp", crate::snapshot_tests::BASE_LP)]);
-        let path = dir.join("m.lp");
-        let reloaded = crate::watch::reload_files(&path, &path, AppMode::Inspect, &DiffOptions::default()).expect("the model reloads");
-        assert!(reloaded.second.is_none(), "inspect mode parses the file once, not once per side");
-        assert_eq!(reloaded.report.constraints.entries.len(), 2, "the worker built the report");
     /// The results of `query` as `(haystack index, match indices)`, computed with or without narrowing.
     fn search_results(app: &mut App, query: &str, narrow: bool) -> Vec<(usize, Vec<usize>)> {
         app.search_popup.query = tui_input::Input::new(query.to_owned());
@@ -2582,6 +2582,13 @@ mod tests {
         assert!(widened.len() > one.len(), "an alternation matches more than its first branch");
     }
 
+    #[test]
+    fn inspect_mode_reloads_the_one_file_once_and_builds_the_report_off_thread() {
+        let dir = scratch_files("reload_inspect", &[("m.lp", crate::snapshot_tests::BASE_LP)]);
+        let path = dir.join("m.lp");
+        let reloaded = crate::watch::reload_files(&path, &path, AppMode::Inspect, &DiffOptions::default()).expect("the model reloads");
+        assert!(reloaded.second.is_none(), "inspect mode parses the file once, not once per side");
+        assert_eq!(reloaded.report.constraints.entries.len(), 2, "the worker built the report");
 
         let mut app = crate::snapshot_tests::inspect_app_from("min\nobj: x\nst\nc9: x >= 1\nend\n");
         app.file1_path = path.clone();

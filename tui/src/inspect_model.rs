@@ -49,6 +49,78 @@ pub fn build_inspect_report(file: &str, problem: &LpProblem, line_map: &HashMap<
     })
 }
 
+/// Most constraints (and objectives) a variable's detail lists by name.
+pub const MAX_USAGE_ROWS: usize = 100;
+
+/// Which constraints and objectives each variable appears in, read off an
+/// inspect report. Built on first use: it holds an entry per coefficient of the
+/// model, which is memory a user who never opens a variable should not pay.
+#[derive(Debug, Default)]
+pub struct VariableUsage {
+    /// Per variable, `(constraint entry index, coefficient)` in report order.
+    constraints: HashMap<NameId, Vec<(u32, f64)>>,
+    /// Per variable, `(objective entry index, coefficient)` in report order.
+    objectives: HashMap<NameId, Vec<(u32, f64)>>,
+}
+
+/// One variable's use in the model, ready to draw.
+#[derive(Debug, Default, PartialEq)]
+pub struct VariableUse<'a> {
+    /// The objectives the variable has a coefficient in, with that coefficient.
+    pub objectives: Vec<(&'a str, f64)>,
+    /// The first [`MAX_USAGE_ROWS`] constraints it appears in, with its coefficient.
+    pub constraints: Vec<(&'a str, f64)>,
+    /// How many constraints it appears in in all.
+    pub constraint_total: usize,
+}
+
+impl VariableUsage {
+    /// Index `report`, an inspect report whose entries are all `Added`.
+    #[must_use]
+    pub fn build(report: &LpDiffReport) -> Self {
+        let mut usage = Self::default();
+        for (index, entry) in report.constraints.entries.iter().enumerate() {
+            let crate::diff_model::ConstraintDiffDetail::AddedOrRemoved(crate::diff_model::ResolvedConstraint::Standard {
+                coefficients,
+                ..
+            }) = &entry.detail
+            else {
+                continue;
+            };
+            let index = u32::try_from(index).expect("constraint counts fit u32");
+            for coefficient in coefficients {
+                usage.constraints.entry(coefficient.name).or_default().push((index, coefficient.value));
+            }
+        }
+        for (index, entry) in report.objectives.entries.iter().enumerate() {
+            let index = u32::try_from(index).expect("objective counts fit u32");
+            for coefficient in &entry.new_coefficients {
+                usage.objectives.entry(coefficient.name).or_default().push((index, coefficient.value));
+            }
+        }
+        usage
+    }
+
+    /// Where `variable` is used in `report` (the report this was built from).
+    #[must_use]
+    pub fn of<'a>(&self, report: &'a LpDiffReport, variable: &str) -> VariableUse<'a> {
+        let Some(id) = report.interner.get(variable) else {
+            return VariableUse::default();
+        };
+        let constraints = self.constraints.get(&id).map_or(&[][..], Vec::as_slice);
+        let objectives = self.objectives.get(&id).map_or(&[][..], Vec::as_slice);
+        VariableUse {
+            objectives: objectives.iter().map(|&(index, value)| (report.objectives.entries[index as usize].name.as_str(), value)).collect(),
+            constraints: constraints
+                .iter()
+                .take(MAX_USAGE_ROWS)
+                .map(|&(index, value)| (report.constraints.entries[index as usize].name.as_str(), value))
+                .collect(),
+            constraint_total: constraints.len(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use lp_parser_rs::model::{VariableBounds, VariableKind};
@@ -59,6 +131,20 @@ mod tests {
 
     fn analyse(problem: &LpProblem) -> ProblemAnalysis {
         problem.analyze()
+    }
+
+    #[test]
+    fn a_variable_knows_the_constraints_and_objective_it_appears_in() {
+        let source = "min\nobj: 3 x + 2 y\nst\nc1: x + y >= 2\nc2: 4 x <= 8\nc3: y >= 1\nend\n";
+        let (problem, analysis, line_map, _) = crate::parse::parse_text(source, false, "m.lp").expect("parses");
+        let report = build_inspect_report("m.lp", &problem, &line_map, analysis);
+        let usage = VariableUsage::build(&report);
+        let x = usage.of(&report, "x");
+        assert_eq!(x.objectives, [("obj", 3.0)]);
+        assert_eq!(x.constraints, [("c1", 1.0), ("c2", 4.0)]);
+        assert_eq!(x.constraint_total, 2);
+        assert_eq!(usage.of(&report, "y").constraint_total, 2);
+        assert_eq!(usage.of(&report, "nope"), VariableUse::default(), "an unknown name uses nothing");
     }
 
     #[test]
