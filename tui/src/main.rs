@@ -437,7 +437,7 @@ fn run_diff(args: &Cli, file2: PathBuf, diff_options: DiffOptions) -> Result<(),
 
     // Non-interactive summary mode: print and exit.
     if args.summary {
-        cli_output::print_summary(&report);
+        cli_output::print_summary(&report, &owned1, &owned2);
         return Ok(());
     }
 
