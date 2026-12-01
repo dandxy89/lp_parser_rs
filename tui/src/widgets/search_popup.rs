@@ -59,6 +59,9 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
         frame.render_widget(Paragraph::new(error_line), v_chunks[1]);
     }
 
+    // Fuzzy results carry no matched characters; the rows in view find theirs.
+    let fuzzy_query =
+        (mode == search::SearchMode::Fuzzy && !app.search_popup.query.value().is_empty()).then(|| app.search_popup.query.value());
     draw_results_list(
         frame,
         h_chunks[0],
@@ -66,6 +69,7 @@ pub fn draw_search_popup(frame: &mut Frame, area: Rect, app: &App) {
         &app.search_name_buffer,
         app.mode.shows_diff_badges(),
         app.search_popup.selected,
+        fuzzy_query,
     );
     draw_detail_preview(frame, h_chunks[1], app);
 
@@ -127,8 +131,14 @@ fn draw_search_input(frame: &mut Frame, area: Rect, query: &tui_input::Input, mo
 /// `[+]/[-]/[~]` diff prefix and its colour (mirroring the sidebar): diff mode
 /// passes `true`; inspect mode passes `false` so results render as plain,
 /// neutrally-coloured names with only the section tag.
-pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badges: bool) -> Vec<Line<'static>> {
+///
+/// `fuzzy_query` is the fuzzy query the results answer, if any: their matched
+/// characters are not stored (a million results would cost a `Vec` each), so
+/// the rows in view work them out here.
+pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badges: bool, fuzzy_query: Option<&str>) -> Vec<Line<'static>> {
     let t = theme();
+    let config = frizbee::Config::default();
+    let mut matcher = fuzzy_query.map(|query| frizbee::Matcher::new(query, &config));
     results
         .iter()
         .map(|r| {
@@ -137,7 +147,23 @@ pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badge
 
             debug_assert!(r.haystack_index < names.len(), "haystack_index {} out of bounds (len {})", r.haystack_index, names.len());
             let name = &names[r.haystack_index];
-            let name_spans = build_highlighted_name_owned(name, &r.match_indices, style);
+            let worked_out: Vec<usize>;
+            let indices = match (&mut matcher, r.match_indices.is_empty()) {
+                (Some(matcher), true) => {
+                    // frizbee returns indices in reverse order; sort ascending for highlighting.
+                    let mut found: Vec<usize> = matcher
+                        .match_list_indices(std::slice::from_ref(name))
+                        .into_iter()
+                        .flat_map(|m| m.indices)
+                        .map(|i| i as usize)
+                        .collect();
+                    found.sort_unstable();
+                    worked_out = found;
+                    &worked_out
+                }
+                _ => &r.match_indices,
+            };
+            let name_spans = build_highlighted_name_owned(name, indices, style);
 
             let mut spans = vec![Span::styled(format!("{tag} "), Style::default().fg(t.muted))];
             if show_badges {
@@ -155,12 +181,20 @@ pub fn build_result_lines(results: &[SearchResult], names: &[String], show_badge
 /// Only the rows in view are styled and handed to the `List`: the window is the
 /// one a fresh `ListState` would scroll to (the selection on the last row once
 /// it is past the first screenful).
-fn draw_results_list(frame: &mut Frame, area: Rect, results: &[SearchResult], names: &[String], show_badges: bool, selected: usize) {
+fn draw_results_list(
+    frame: &mut Frame,
+    area: Rect,
+    results: &[SearchResult],
+    names: &[String],
+    show_badges: bool,
+    selected: usize,
+    fuzzy_query: Option<&str>,
+) {
     let t = theme();
     let result_count = results.len();
     let visible = area.height.saturating_sub(2) as usize;
     let offset = selected.saturating_sub(visible.saturating_sub(1)).min(result_count);
-    let window = build_result_lines(&results[offset..(offset + visible).min(result_count)], names, show_badges);
+    let window = build_result_lines(&results[offset..(offset + visible).min(result_count)], names, show_badges, fuzzy_query);
     let items: Vec<ListItem> = window.into_iter().enumerate().map(|(i, line)| ListItem::new(line).style(zebra_style(offset + i))).collect();
 
     let block = panel_block(Style::default().fg(t.border)).title(" Results ");
@@ -347,7 +381,7 @@ mod tests {
 
         let names: Vec<String> = (0..100).map(|i| format!("result{i}")).collect();
         let results: Vec<SearchResult> = (0..100).map(|i| result(i, DiffKind::Added)).collect();
-        let lines = build_result_lines(&results, &names, true);
+        let lines = build_result_lines(&results, &names, true, None);
         let area = Rect::new(0, 0, 30, 12);
         let draw = |f: &dyn Fn(&mut Frame)| {
             let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal must build");
@@ -355,7 +389,7 @@ mod tests {
             terminal.backend().buffer().clone()
         };
         for selected in [0, 1, 9, 10, 11, 57, 99] {
-            let windowed = draw(&|frame| draw_results_list(frame, area, &results, &names, true, selected));
+            let windowed = draw(&|frame| draw_results_list(frame, area, &results, &names, true, selected, None));
             let full = draw(&|frame| {
                 let items: Vec<ListItem> =
                     lines.iter().enumerate().map(|(i, line)| ListItem::new(line.clone()).style(zebra_style(i))).collect();
@@ -405,6 +439,19 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn rows_in_view_work_out_their_own_fuzzy_highlights() {
+        let names = vec!["cap_plant".to_owned()];
+        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true, Some("pl"));
+        let marked: Vec<String> = lines[0]
+            .spans
+            .iter()
+            .filter(|span| span.style.add_modifier.contains(Modifier::UNDERLINED))
+            .map(|span| span.content.to_string())
+            .collect();
+        assert_eq!(marked, ["pl"], "the matched characters are underlined: {lines:?}");
+    }
+
     fn test_out_of_range_match_indices_are_ignored() {
         let spans = build_highlighted_name_owned("ab", &[1, 5], Style::default());
         assert_eq!(highlighted(&spans), ["b"]);
@@ -413,7 +460,7 @@ mod tests {
     #[test]
     fn test_diff_mode_result_lines_carry_kind_badges() {
         let names = vec!["x1".to_owned()];
-        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true);
+        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, true, None);
         assert_eq!(lines.len(), 1);
         let text = line_text(&lines[0]);
         assert!(text.contains("[+]"), "diff mode must show the kind badge, got {text:?}");
@@ -425,7 +472,7 @@ mod tests {
         let names = vec!["x1".to_owned()];
         // Inspect entries are internally Added (diffed against an empty base);
         // the rendered line must still be badge-free.
-        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, false);
+        let lines = build_result_lines(&[result(0, DiffKind::Added)], &names, false, None);
         assert_eq!(lines.len(), 1);
         let text = line_text(&lines[0]);
         assert!(!text.contains("[+]"), "inspect mode must not show a diff badge, got {text:?}");

@@ -53,6 +53,10 @@ pub struct SearchPopupState {
     pub query: tui_input::Input,
     /// Ranked search results spanning all sections.
     pub results: Vec<SearchResult>,
+    /// The query `results` were computed for, so a longer query that extends it
+    /// can narrow them instead of searching everything again. `None` after the
+    /// haystack was rebuilt.
+    pub computed_for: Option<String>,
     /// Currently highlighted result index in the pop-up.
     pub selected: usize,
     /// Scroll offset for the detail preview pane inside the pop-up.
@@ -858,6 +862,7 @@ impl App {
                 selected: 0,
                 scroll: 0,
                 regex_error: None,
+                computed_for: None,
             },
             last_search: Vec::new(),
             last_search_cursor: 0,
@@ -1111,6 +1116,9 @@ impl App {
         // The `n`/`N` repeat list holds entry indices into the old report.
         self.last_search.clear();
         self.last_search_cursor = 0;
+
+        // The pop-up's results index the old haystack.
+        self.search_popup.computed_for = None;
 
         // Summary lines + cached summary (respects the active ignore_order setting).
         self.rebuild_summary();
@@ -2160,10 +2168,15 @@ impl App {
 
         if self.search_popup.query.value().is_empty() {
             self.populate_all_search_results();
+        // A query that extends the last one can only lose results, so it searches
+        // those instead of every entry.
+        let candidates = self.narrowing_candidates();
+
             return;
         }
 
         // Parse mode and pattern. For fuzzy mode, the pattern is always the full
+        self.search_popup.computed_for = Some(self.search_popup.query.value().to_owned());
         // query (no prefix), so we can use the query length to detect that case
         // without holding a borrow across mutable calls.
         let mode = search::parse_query(self.search_popup.query.value()).0;
@@ -2171,10 +2184,10 @@ impl App {
         match mode {
             SearchMode::Fuzzy => {
                 // Fuzzy mode has no prefix — pattern is the entire query.
-                self.populate_fuzzy_results();
+                self.populate_fuzzy_results(candidates.as_deref());
             }
-            SearchMode::Regex | SearchMode::Substring => self.populate_filtered_results(),
-            SearchMode::Content => self.populate_content_results(),
+            SearchMode::Regex | SearchMode::Substring => self.populate_filtered_results(candidates.as_deref()),
+            SearchMode::Content => self.populate_content_results(candidates.as_deref()),
         }
     }
 
@@ -2185,6 +2198,28 @@ impl App {
                 section: entry.section,
                 entry_index: entry.index,
                 match_indices: Vec::new(),
+    /// The haystack indices the current query can match, when it extends the
+    /// query the results were computed for (ascending, so ties rank as they
+    /// would over the whole haystack).
+    ///
+    /// Fuzzy matching here allows no typos, and a substring or content match of
+    /// a longer text is also a match of its prefix, so extending either only
+    /// narrows. A regex can widen as it grows (`a` then `a|b`), so it never narrows.
+    fn narrowing_candidates(&self) -> Option<Vec<usize>> {
+        let previous = self.search_popup.computed_for.as_deref()?;
+        let query = self.search_popup.query.value();
+        if previous.is_empty() || query.len() <= previous.len() || !query.starts_with(previous) {
+            return None;
+        }
+        let (mode, _) = search::parse_query(query);
+        if mode == SearchMode::Regex || mode != search::parse_query(previous).0 {
+            return None;
+        }
+        let mut candidates: Vec<usize> = self.search_popup.results.iter().map(|result| result.haystack_index).collect();
+        candidates.sort_unstable();
+        Some(candidates)
+    }
+
                 haystack_index,
                 kind: entry.kind,
             });
@@ -2193,7 +2228,7 @@ impl App {
 
     /// Populate search results using fuzzy matching.
     /// For fuzzy mode the pattern is always the full query (no prefix).
-    fn populate_fuzzy_results(&mut self) {
+    fn populate_fuzzy_results(&mut self, candidates: Option<&[usize]>) {
         debug_assert!(
             self.search_name_buffer.len() == self.search_haystack.len(),
             "search_name_buffer out of sync with search_haystack ({} != {})",
@@ -2201,18 +2236,30 @@ impl App {
             self.search_haystack.len(),
         );
         let config = frizbee::Config::default();
-        let matches = frizbee::Matcher::new(self.search_popup.query.value(), &config).match_list_indices(&self.search_name_buffer);
+        let mut fuzzy = frizbee::Matcher::new(self.search_popup.query.value(), &config);
+        // Scores only: which characters matched is worked out for the rows in view
+        // when they are drawn, not for every one of a million results.
+        let ranked = match candidates {
+            Some(candidates) => {
+                let names: Vec<&str> = candidates.iter().map(|&index| self.search_name_buffer[index].as_str()).collect();
+                let mut found = fuzzy.match_list(&names);
+                // Indices into the narrowed list, back to the haystack's.
+                for matched in &mut found {
+                    matched.index = u32::try_from(candidates[matched.index as usize]).expect("haystack indices fit u32");
+                }
+                found
+            }
+            None => fuzzy.match_list(&self.search_name_buffer),
+        };
 
-        for matched in matches {
+        self.search_popup.results.reserve(ranked.len());
+        for matched in ranked {
             let haystack_index = matched.index as usize;
             let entry = &self.search_haystack[haystack_index];
-            // frizbee returns indices in reverse order; sort ascending for highlighting.
-            let mut indices: Vec<usize> = matched.indices.into_iter().map(|i| i as usize).collect();
-            indices.sort_unstable();
             self.search_popup.results.push(SearchResult {
                 section: entry.section,
                 entry_index: entry.index,
-                match_indices: indices,
+                match_indices: Vec::new(),
                 haystack_index,
                 kind: entry.kind,
             });
@@ -2222,16 +2269,24 @@ impl App {
     /// Populate search results using regex or substring matching.
     ///
     /// Must not be called for fuzzy mode — that uses `populate_fuzzy_results` instead.
-    fn populate_filtered_results(&mut self) {
+    fn populate_filtered_results(&mut self, candidates: Option<&[usize]>) {
         debug_assert!(
             !matches!(search::parse_query(self.search_popup.query.value()).0, SearchMode::Fuzzy),
             "populate_filtered_results called with Fuzzy query; use populate_fuzzy_results instead"
+    /// The haystack indices to test: the narrowed `candidates`, or all `len`.
+    fn haystack_range(candidates: Option<&[usize]>, len: usize) -> impl Iterator<Item = usize> + '_ {
+        let all = candidates.is_none().then_some(0..len).into_iter().flatten();
+        let narrowed = candidates.unwrap_or_default().iter().copied();
+        all.chain(narrowed)
+    }
+
         );
         let compiled = CompiledSearch::compile(self.search_popup.query.value());
         // Surface an invalid regex to the pop-up UI — it would otherwise
         // silently match nothing.
         self.search_popup.regex_error = compiled.regex_error();
-        for (haystack_index, entry) in self.search_haystack.iter().enumerate() {
+        for haystack_index in Self::haystack_range(candidates, self.search_haystack.len()) {
+            let entry = &self.search_haystack[haystack_index];
             if compiled.matches(&self.search_name_buffer[haystack_index]) {
                 self.search_popup.results.push(SearchResult {
                     section: entry.section,
@@ -2268,14 +2323,15 @@ impl App {
     }
 
     /// Populate search results using full-text content matching (`c:` mode).
-    fn populate_content_results(&mut self) {
+    fn populate_content_results(&mut self, candidates: Option<&[usize]>) {
         debug_assert!(
             matches!(search::parse_query(self.search_popup.query.value()).0, SearchMode::Content),
             "populate_content_results called with a non-content query"
         );
         self.ensure_search_content();
         let compiled = CompiledSearch::compile(self.search_popup.query.value());
-        for (haystack_index, entry) in self.search_haystack.iter().enumerate() {
+        for haystack_index in Self::haystack_range(candidates, self.search_haystack.len()) {
+            let entry = &self.search_haystack[haystack_index];
             if compiled.matches(&self.search_content_buffer[haystack_index]) {
                 self.search_popup.results.push(SearchResult {
                     section: entry.section,
@@ -2483,6 +2539,49 @@ mod tests {
         let reloaded = crate::watch::reload_files(&path, &path, AppMode::Inspect, &DiffOptions::default()).expect("the model reloads");
         assert!(reloaded.second.is_none(), "inspect mode parses the file once, not once per side");
         assert_eq!(reloaded.report.constraints.entries.len(), 2, "the worker built the report");
+    /// The results of `query` as `(haystack index, match indices)`, computed with or without narrowing.
+    fn search_results(app: &mut App, query: &str, narrow: bool) -> Vec<(usize, Vec<usize>)> {
+        app.search_popup.query = tui_input::Input::new(query.to_owned());
+        if !narrow {
+            app.search_popup.computed_for = None;
+        }
+        app.recompute_search_popup();
+        app.search_popup.results.iter().map(|r| (r.haystack_index, r.match_indices.clone())).collect()
+    }
+
+    #[test]
+    fn a_query_that_extends_the_last_narrows_to_exactly_what_a_fresh_search_finds() {
+        let vars = (0..300).fold(String::new(), |mut text, i| {
+            use std::fmt::Write as _;
+            write!(text, " + {} x{i}_Alpha{}", i % 7 + 1, i % 3).expect("writing to a String cannot fail");
+            text
+        });
+        let source = format!("min\nobj:{vars}\nst\nc1: x1_Alpha1 + x2_Alpha2 >= 1\nc12: x12_Alpha0 >= 2\nend\n");
+        let mut app = crate::snapshot_tests::inspect_app_from(&source);
+        app.search_popup.visible = true;
+        app.recompute_search_popup();
+        for chain in [
+            ["x", "x1", "x12", "x12_A"],
+            ["s:x", "s:x1", "s:x12", "s:x12_alpha0"],
+            ["c:x", "c:x1", "c:x12", "c:x12_a"],
+            ["r:x", "r:x1", "r:x12", "r:x12$"],
+        ] {
+            app.search_popup.query.reset();
+            app.search_popup.computed_for = None;
+            for query in chain {
+                let narrowed = search_results(&mut app, query, true);
+                let fresh = search_results(&mut app, query, false);
+                assert_eq!(narrowed, fresh, "narrowing changed the results for {query:?}");
+                assert!(!fresh.is_empty() || query == "x12_A" || query == "r:x12$", "the fixture matches {query:?}");
+            }
+        }
+        // A regex that widens as it grows must not be narrowed.
+        app.search_popup.computed_for = None;
+        let one = search_results(&mut app, "r:x1", true);
+        let widened = search_results(&mut app, "r:x1|x2", true);
+        assert!(widened.len() > one.len(), "an alternation matches more than its first branch");
+    }
+
 
         let mut app = crate::snapshot_tests::inspect_app_from("min\nobj: x\nst\nc9: x >= 1\nend\n");
         app.file1_path = path.clone();
