@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.0](https://github.com/dandxy89/lp_parser_rs/compare/lp-highs-v0.1.0...lp-highs-v0.2.0) (2026-12-01)
+
+
+### Miscellaneous Chores
+
+* release main ([#254](https://github.com/dandxy89/lp_parser_rs/issues/254)) ([1a92718](https://github.com/dandxy89/lp_parser_rs/commit/1a9271803ac28dd7672d2d819f7586a8632fe831))
+
+
+### Features
+
+* **cli:** expose diagnostics and lp-highs file subcommands ([fd92327](https://github.com/dandxy89/lp_parser_rs/commit/fd92327fcfa7187e9e6755a15fb06426520408e1))
+* **config:** layered TOML settings for the CLI, LSP and TUI ([1a2a899](https://github.com/dandxy89/lp_parser_rs/commit/1a2a899e00320c99a5de96b255e446729383a856))
+* **solver:** MIP root probe in lp-highs, the TUI, the LSP and VS Code ([586edda](https://github.com/dandxy89/lp_parser_rs/commit/586edda359de8e2d4d5ae3fc71615ddf523a131b))
+
 ## [0.1.0](https://github.com/dandxy89/lp_parser_rs/compare/lp-highs-v0.1.0...lp-highs-v0.1.0) (2026-12-01)
 
 
