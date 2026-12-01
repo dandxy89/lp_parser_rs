@@ -185,6 +185,29 @@ fn bench_detail(c: &mut Criterion) {
     group.finish();
 }
 
+/// The raw view of a modified constraint whose text has `RAW_LINES` lines.
+fn bench_raw_view(c: &mut Criterion) {
+    const RAW_LINES: u32 = 25_000;
+    let model = |scale: u32| {
+        let mut text = String::from("Minimize\n obj: x0\nSubject To\n big:");
+        for i in 0..RAW_LINES {
+            write!(text, "\n  + {} x{i:06}", i % 97 * scale + 1).expect("writing to a String cannot fail");
+        }
+        text.push_str("\n  >= 1\nEnd\n");
+        text
+    };
+    let mut app = diff_app(&model(1), &model(2));
+    app.set_section(Section::Constraints);
+    app.detail_view = state::DetailView::Raw;
+    let mut terminal = Terminal::new(TestBackend::new(WIDTH, HEIGHT)).expect("test terminal must build");
+    draw(&mut terminal, &mut app);
+    let mut group = c.benchmark_group("raw_view");
+    group.bench_function("modified_25k_lines", |b| b.iter(|| draw(black_box(&mut terminal), black_box(&mut app))));
+    app.detail_scroll = 12_000;
+    group.bench_function("modified_25k_lines_scrolled", |b| b.iter(|| draw(black_box(&mut terminal), black_box(&mut app))));
+    group.finish();
+}
+
 /// A report pane of `TERMS` one-line rows.
 fn big_pane() -> state::ScrollPane {
     let lines = (0..TERMS).map(|i| ratatui::text::Line::from(format!("  row {i:06}  value {}", f64::from(i) * 0.5))).collect();
@@ -363,7 +386,7 @@ fn bench_editor(c: &mut Criterion) {
 }
 
 #[cfg(feature = "editor")]
-criterion_group!(benches, bench_detail, bench_overlays, bench_sort, bench_reload, bench_editor);
+criterion_group!(benches, bench_detail, bench_raw_view, bench_overlays, bench_sort, bench_reload, bench_editor);
 #[cfg(not(feature = "editor"))]
-criterion_group!(benches, bench_detail, bench_overlays, bench_sort, bench_reload);
+criterion_group!(benches, bench_detail, bench_raw_view, bench_overlays, bench_sort, bench_reload);
 criterion_main!(benches);

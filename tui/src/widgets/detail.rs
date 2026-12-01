@@ -532,21 +532,7 @@ fn objective_detail_lines(
     interner: &NameInterner,
     viewport: Option<(usize, Rect)>,
 ) -> PanelLines {
-    let t = theme();
-    let mut lines: Vec<Line<'static>> = Vec::new();
-
-    if entry.order_only {
-        lines.push(Line::from(Span::styled(
-            "  ! Order Changed \u{2014} coefficients are identical but appear in a different order",
-            Style::default().fg(t.modified),
-        )));
-    } else if entry.order_changed {
-        lines.push(Line::from(Span::styled("  Note: coefficient order also differs", Style::default().fg(t.modified))));
-    }
-
-    push_objective_extras(&mut lines, entry);
-
-    lines.push(Line::from(Span::styled("  Coefficients:", muted().add_modifier(Modifier::BOLD))));
+    let mut lines = objective_header(entry);
 
     let window = viewport.map(|(scroll, area)| coeff_visible_range(scroll, area, lines.len()));
     if entry.kind == DiffKind::Modified {
@@ -569,6 +555,27 @@ fn objective_detail_lines(
         let skipped = push_coefficient_rows(&mut lines, coeffs, interner, viewport.map(|(_, area)| area.width), style, window);
         PanelLines { lines, skipped, total }
     }
+}
+
+/// The lines ahead of an objective's coefficients: the order note, the
+/// constant and quadratic part, and the `Coefficients:` label.
+fn objective_header(entry: &ObjectiveDiffEntry) -> Vec<Line<'static>> {
+    let t = theme();
+    let mut lines: Vec<Line<'static>> = Vec::new();
+
+    if entry.order_only {
+        lines.push(Line::from(Span::styled(
+            "  ! Order Changed \u{2014} coefficients are identical but appear in a different order",
+            Style::default().fg(t.modified),
+        )));
+    } else if entry.order_changed {
+        lines.push(Line::from(Span::styled("  Note: coefficient order also differs", Style::default().fg(t.modified))));
+    }
+
+    push_objective_extras(&mut lines, entry);
+
+    lines.push(Line::from(Span::styled("  Coefficients:", muted().add_modifier(Modifier::BOLD))));
+    lines
 }
 
 /// Push the objective's constant and quadratic part, when they matter: the
@@ -634,6 +641,23 @@ pub fn render_objective_detail(
     // programming error: drawing into it is a no-op.
     if area.width == 0 || area.height == 0 {
         return 0;
+    }
+    // A modified objective compares old and new in the same table as a modified
+    // constraint; the unified list stays for the plain-text yank.
+    if entry.kind == DiffKind::Modified {
+        return render_constraint_side_by_side(
+            frame,
+            area,
+            detail_title("Objective", &entry.name, Some(entry.kind), true, area.width),
+            objective_header(entry),
+            &entry.coeff_changes,
+            &entry.old_coefficients,
+            &entry.new_coefficients,
+            border_style,
+            scroll,
+            cached_rows,
+            interner,
+        );
     }
     let content = objective_detail_lines(entry, cached_rows, interner, Some((scroll, area)));
     render_windowed_panel(
@@ -924,7 +948,7 @@ fn render_constraint_side_by_side(
 
     let heading = Style::default().fg(t.muted).add_modifier(Modifier::BOLD);
     let mut header = vec![
-        Span::styled(format!("  {:<name_w$} ", "Variable"), heading),
+        Span::styled(format!("  {:<name_w$}  ", "Variable"), heading),
         Span::styled(format!("{:>old_w$}", "Old"), Style::default().fg(t.removed).add_modifier(Modifier::BOLD)),
         Span::styled(format!("{GAP}{:>new_w$}", "New"), Style::default().fg(t.added).add_modifier(Modifier::BOLD)),
     ];
@@ -938,33 +962,37 @@ fn render_constraint_side_by_side(
     let mut lines: Vec<Line<'_>> = if coefficient_scroll == 0 { vec![Line::from(header)] } else { Vec::new() };
 
     let dim = Style::default().fg(t.muted);
-    let change = Style::default().fg(t.accent);
+    // Names are body text and only what changed is coloured: the old and new
+    // values and the badge. The change columns are figures, not verdicts.
+    let delta_style = Style::default().fg(t.text);
+    let percent_style = dim;
+    let body = Style::default().fg(t.text);
     for (index, row) in window.iter().enumerate() {
-        let (name_style, old_style, new_style, badge) = match row.change_kind {
-            Some(DiffKind::Added) => (Style::default().fg(t.added), dim, Style::default().fg(t.added), " [+]"),
-            Some(DiffKind::Removed) => (Style::default().fg(t.removed), Style::default().fg(t.removed), dim, " [-]"),
+        let (name_style, old_style, new_style, badge_style, badge) = match row.change_kind {
+            Some(DiffKind::Added) => (body, dim, Style::default().fg(t.added), Style::default().fg(t.added), " [+]"),
+            Some(DiffKind::Removed) => (body, Style::default().fg(t.removed), dim, Style::default().fg(t.removed), " [-]"),
             // Renamed never occurs on coefficient rows (asserted in build_coeff_rows);
             // folded with Modified to keep the match exhaustive.
             Some(DiffKind::Modified | DiffKind::Renamed) => {
-                (Style::default().fg(t.modified), Style::default().fg(t.removed), Style::default().fg(t.added), " [~]")
+                (body, Style::default().fg(t.removed), Style::default().fg(t.added), Style::default().fg(t.modified), " [~]")
             }
-            None => (Style::default().fg(t.muted), Style::default().fg(t.muted), Style::default().fg(t.muted), ""),
+            None => (dim, dim, dim, dim, ""),
         };
         // The missing side's `—` is dimmed whatever the row's colour.
         let side_style = |value: Option<f64>, style: Style| if value.is_some() { style } else { dim };
         let name = truncate_middle(&row.variable, name_w.max(2));
         let mut spans = vec![
-            Span::styled(format!("  {name:<name_w$} "), name_style),
+            Span::styled(format!("  {name:<name_w$}  "), name_style),
             Span::styled(format!("{:>old_w$}", old[index]), side_style(row.old_value, old_style)),
             Span::styled(format!("{GAP}{:>new_w$}", new[index]), side_style(row.new_value, new_style)),
         ];
         if columns.delta {
-            spans.push(Span::styled(format!("{GAP}{:>delta_w$}", delta[index]), change));
+            spans.push(Span::styled(format!("{GAP}{:>delta_w$}", delta[index]), delta_style));
         }
         if columns.percent {
-            spans.push(Span::styled(format!("{GAP}{:>percent_w$}", percent[index]), change));
+            spans.push(Span::styled(format!("{GAP}{:>percent_w$}", percent[index]), percent_style));
         }
-        spans.push(Span::styled(badge, name_style));
+        spans.push(Span::styled(badge, badge_style));
         lines.push(Line::from(spans));
     }
 
@@ -987,7 +1015,9 @@ fn side_by_side_cells(row: &crate::detail_model::CoefficientRow) -> [Option<Stri
         (Some(old), Some(new)) if modified => {
             let delta = new - old;
             let sign = if delta > 0.0 { "+" } else { "" };
-            let percent = (old.abs() > 0.0).then(|| format!("{:+.1}%", delta / old.abs() * 100.0));
+            // A flip of sign or a jump past a thousand percent is not a useful ratio.
+            let ratio = delta / old.abs() * 100.0;
+            let percent = (old.abs() > 0.0 && old * new >= 0.0 && ratio.abs() <= 999.0).then(|| format!("{ratio:+.1}%"));
             (Some(format!("{sign}{}", fit_number(delta, VALUE - sign.len()))), percent)
         }
         _ => (None, None),
@@ -1034,8 +1064,8 @@ struct SideBySideColumns {
 }
 
 impl SideBySideColumns {
-    /// Indent before the name, and the gap after it.
-    const CHROME: usize = 2 + 1;
+    /// Indent before the name, and the gutter after it.
+    const CHROME: usize = 2 + 2;
     /// The ` [~]` change badge, plus a spare column at the right edge.
     const BADGE: usize = 4 + 1;
     /// Widest a value is formatted; longer ones are rounded to fit.
@@ -1320,6 +1350,21 @@ mod tests {
             terminal.draw(|frame| f(frame)).expect("draw must succeed");
             terminal.backend().buffer().clone()
         };
+    #[test]
+    fn percent_change_is_left_blank_for_a_sign_flip_or_a_huge_ratio() {
+        use crate::detail_model::CoefficientRow;
+        let row = |old: f64, new: f64| CoefficientRow {
+            variable: "x".to_owned(),
+            old_value: Some(old),
+            new_value: Some(new),
+            change_kind: Some(DiffKind::Modified),
+        };
+        assert_eq!(side_by_side_cells(&row(10.0, 12.0))[3].as_deref(), Some("+20.0%"));
+        assert_eq!(side_by_side_cells(&row(1.0, -66.0))[3], None, "a sign flip has no meaningful ratio");
+        assert_eq!(side_by_side_cells(&row(1.0, 50.0))[3], None, "nor does a jump past 999%");
+        assert!(side_by_side_cells(&row(1.0, -66.0))[2].is_some(), "the absolute change stays");
+    }
+
         let style = Style::default();
 
         for scroll in [0_u16, 1, 2, 3, 4, 5, 17, 150, 290, 300] {
@@ -1361,22 +1406,36 @@ mod tests {
             assert_eq!(windowed, full, "removed objective differs at scroll {scroll}");
         }
 
-        // A modified objective, through the unified change rows.
+        // A modified objective, in the same table as a modified constraint: the
+        // rows at each scroll offset are the rows of one tall render, read from there.
         let diff = crate::snapshot_tests::diff_app_from(&source, &source.replace("obj: 1 x000", "obj: 5 x000 + 7 extra"));
         let interner = &diff.report.interner;
         let modified = diff.report.objectives.entries.iter().find(|e| e.kind == DiffKind::Modified).expect("obj is modified");
-        for scroll in [0_usize, 1, 2, 3, 150, 301] {
-            let windowed = draw(&|frame| {
-                render_objective_detail(frame, area, modified, style, scroll, None, interner);
-            });
-            let full = draw(&|frame| {
-                let everything = Rect::new(0, 0, area.width, u16::MAX);
-                let content = objective_detail_lines(modified, None, interner, Some((0, everything)));
-                assert_eq!(content.lines.len(), content.total, "every row is built");
-                let title = detail_title("Objective", &modified.name, Some(modified.kind), true, area.width);
-                render_panel(frame, area, title, content.lines, style, u16::try_from(scroll).expect("small scroll"));
-            });
-            assert_eq!(windowed, full, "modified objective differs at scroll {scroll}");
+        let tall = Rect::new(0, 0, area.width, 400);
+        let rows_of = |scroll: usize, area: Rect| -> Vec<String> {
+            let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).expect("test terminal must build");
+            terminal
+                .draw(|frame| {
+                    render_objective_detail(frame, area, modified, style, scroll, None, interner);
+                })
+                .expect("draw must succeed");
+            let buffer = terminal.backend().buffer().clone();
+            // The interior rows, without the borders and the scrollbar column.
+            (1..area.height - 1)
+                .map(|y| (1..area.width - 1).map(|x| buffer[(x, y)].symbol()).collect::<String>().trim_end().to_owned())
+                .collect()
+        };
+        let everything = rows_of(0, tall);
+        assert!(
+            everything.iter().any(|row| row.contains("[~]") && row.contains("+4")),
+            "the changed coefficient is in the table: {everything:?}"
+        );
+        // Where the window holds the changed rows: the column layout follows what is in view.
+        for scroll in [0_usize, 1, 2, 3] {
+            let shown = rows_of(scroll, area);
+            let expected: Vec<String> = everything.iter().skip(scroll).take(shown.len()).cloned().collect();
+            let compared = expected.len();
+            assert_eq!(shown[..compared], expected[..], "modified objective differs at scroll {scroll}");
         }
     }
 

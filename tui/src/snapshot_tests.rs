@@ -718,3 +718,33 @@ fn the_search_preview_does_not_advertise_the_raw_view_key() {
     assert_eq!(count(&terminal), 1, "in the pop-up `r` types into the query");
     assert!(!frame_contains(&terminal, "(0)"), "the raw fuzzy score is not shown");
 }
+
+#[test]
+fn the_raw_view_colours_the_words_that_changed() {
+    let mut app = diff_app();
+    app.set_section(Section::Constraints);
+    press(&mut app, "r");
+    let terminal = render(&mut app, 100, 24);
+    let buffer = terminal.backend().buffer();
+    let theme = crate::theme::theme();
+    // c1: `x + y >= 2` becomes `x + y >= 3`. The first row of the raw text is the
+    // one holding both versions (`c1:` twice, once per column).
+    let row = (0..buffer.area.height)
+        .find(|&y| (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect::<String>().matches("c1:").count() == 2)
+        .expect("both columns show c1");
+    let cells: Vec<_> = (0..buffer.area.width).map(|x| &buffer[(x, row)]).collect();
+    let digit_after_operator = |from: usize, to: usize| {
+        let at = (from..to).find(|&x| cells[x].symbol() == ">" && cells[x + 1].symbol() == "=").expect("the operator is drawn") + 3;
+        cells[at]
+    };
+    // The last two verticals on the row are the columns' divider and the panel's right border.
+    let verticals: Vec<usize> = (0..cells.len()).filter(|&x| cells[x].symbol() == "\u{2502}").collect();
+    let split = verticals[verticals.len() - 2];
+    let old = digit_after_operator(0, split);
+    assert_eq!((old.symbol(), old.fg), ("2", theme.removed), "the old value is in the removal colour");
+    let new = digit_after_operator(split, cells.len() - 2);
+    assert_eq!((new.symbol(), new.fg), ("3", theme.added), "the new value is in the addition colour");
+    // The first `c` right of the sidebar is the left column's `c1:`.
+    let name = cells[verticals[1]..].iter().find(|cell| cell.symbol() == "c").expect("the entry name is drawn");
+    assert_eq!(name.fg, theme.text, "unchanged words stay plain");
+}
