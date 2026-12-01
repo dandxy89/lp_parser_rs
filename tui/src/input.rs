@@ -326,6 +326,9 @@ impl App {
             KeyCode::Esc => self.handle_escape(),
 
             // h/l focus movement (left/right between sidebar and detail).
+            // On the tab bar (reached by a click) the arrows are its own axis.
+            KeyCode::Right if self.focus == Focus::SectionSelector => self.step_section(true),
+            KeyCode::Left if self.focus == Focus::SectionSelector => self.step_section(false),
             KeyCode::Char('l') | KeyCode::Right => self.focus_detail(),
             KeyCode::Char('h') | KeyCode::Left => self.focus_sidebar(),
 
@@ -481,13 +484,19 @@ impl App {
         };
     }
 
+    /// Move to the next (`true`) or previous section, stopping at the ends.
+    /// The tab bar's own motion: `←`/`→` and the wheel over it.
+    fn step_section(&mut self, forward: bool) {
+        let current = self.active_section.index();
+        let next = if forward { (current + 1).min(Section::ALL.len() - 1) } else { current.saturating_sub(1) };
+        self.select_section_via_selector(Section::from_index(next));
+    }
+
     fn navigate_down(&mut self) {
         match self.focus {
-            Focus::SectionSelector => {
-                let current = self.section_selector_state.selected().unwrap_or(0);
-                let new_index = (current + 1).min(Section::ALL.len() - 1);
-                self.select_section_via_selector(Section::from_index(new_index));
-            }
+            // Down leaves the tab bar for the content below it; the tab bar's
+            // own axis is horizontal.
+            Focus::SectionSelector => self.handle_enter(),
             Focus::NameList => {
                 let len = self.name_list_len();
                 if len == 0 {
@@ -507,11 +516,7 @@ impl App {
 
     fn navigate_up(&mut self) {
         match self.focus {
-            Focus::SectionSelector => {
-                let current = self.section_selector_state.selected().unwrap_or(0);
-                let new_index = current.saturating_sub(1);
-                self.select_section_via_selector(Section::from_index(new_index));
-            }
+            Focus::SectionSelector => {}
             Focus::NameList => {
                 let len = self.name_list_len();
                 if len == 0 {
@@ -589,15 +594,22 @@ impl App {
         }
     }
 
+    /// `Esc` backs out one step without ever parking focus on the tab bar: the
+    /// detail panel returns to its list, and the list clears an active filter.
+    /// With nothing to back out of it does nothing.
     fn handle_escape(&mut self) {
-        if self.focus == Focus::Detail {
-            if self.has_name_list() && self.active_name_list_state_mut().selected().is_some() {
-                self.focus = Focus::NameList;
-            } else {
-                self.focus = Focus::SectionSelector;
+        match self.focus {
+            Focus::Detail => {
+                if self.has_name_list() && self.active_name_list_state_mut().selected().is_some() {
+                    self.focus = Focus::NameList;
+                }
             }
-        } else if self.focus == Focus::NameList {
-            self.focus = Focus::SectionSelector;
+            Focus::NameList => {
+                if self.filter != DiffFilter::All {
+                    self.set_filter(DiffFilter::All);
+                }
+            }
+            Focus::SectionSelector => {}
         }
     }
 
@@ -1633,7 +1645,7 @@ impl App {
 
     fn handle_mouse_scroll_down(&mut self, over_section_selector: bool, over_name_list: bool, over_detail: bool) {
         if over_section_selector {
-            self.navigate_down();
+            self.step_section(true);
         } else if over_name_list {
             if self.has_name_list() && self.active_name_list_state_mut().selected().is_none() {
                 self.active_name_list_state_mut().select(Some(0));
@@ -1646,7 +1658,7 @@ impl App {
 
     fn handle_mouse_scroll_up(&mut self, over_section_selector: bool, over_name_list: bool, over_detail: bool) {
         if over_section_selector {
-            self.navigate_up();
+            self.step_section(false);
         } else if over_name_list {
             self.scroll_name_list(false);
         } else if over_detail {
@@ -2204,5 +2216,59 @@ mod tests {
         assert_eq!(app.active_name_list_state_mut().selected(), Some(before + MOUSE_SCROLL_LINES));
         app.handle_mouse(mouse(MouseEventKind::ScrollUp));
         assert_eq!(app.active_name_list_state_mut().selected(), Some(before));
+    }
+
+    #[test]
+    fn esc_in_the_list_clears_a_filter_and_never_parks_focus_on_the_tab_bar() {
+        let mut app = crate::snapshot_tests::diff_app_from(crate::snapshot_tests::BASE_LP, crate::snapshot_tests::INFEASIBLE_LP);
+        app.set_section(Section::Constraints);
+        app.focus = Focus::NameList;
+        app.set_filter(DiffFilter::Modified);
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(app.filter, DiffFilter::All, "Esc clears the filter");
+        assert_eq!(app.focus, Focus::NameList);
+
+        let section = app.active_section;
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(app.focus, Focus::NameList, "with no filter Esc does nothing");
+        app.handle_key(KeyEvent::from(KeyCode::Char('j')));
+        assert_eq!(app.active_section, section, "so a following j moves the list, not the section");
+    }
+
+    #[test]
+    fn esc_in_the_detail_returns_to_the_list() {
+        let mut app = app_with_many_variables();
+        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.focus, Focus::Detail);
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert_eq!(app.focus, Focus::NameList);
+    }
+
+    #[test]
+    fn the_tab_bar_moves_sideways_with_the_arrows_and_down_enters_the_content() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        assert_eq!(app.focus, Focus::SectionSelector, "a fresh app starts on the tab bar");
+        assert_eq!(app.active_section, Section::Summary);
+        app.handle_key(KeyEvent::from(KeyCode::Right));
+        assert_eq!(app.active_section, Section::Variables, "Right is the next tab");
+        app.handle_key(KeyEvent::from(KeyCode::Left));
+        assert_eq!(app.active_section, Section::Summary, "Left is the previous tab");
+        app.handle_key(KeyEvent::from(KeyCode::Char('k')));
+        assert_eq!(app.active_section, Section::Summary, "vertical keys do not drive the tab bar");
+        app.handle_key(KeyEvent::from(KeyCode::Char('j')));
+        assert_eq!(app.focus, Focus::Detail, "j enters the summary below the tab bar");
+        assert_eq!(app.active_section, Section::Summary);
+    }
+
+    #[test]
+    fn the_wheel_over_the_tab_bar_steps_sections_whatever_has_focus() {
+        let mut app = app_with_many_variables();
+        app.layout.section_selector = ratatui::layout::Rect::new(0, 0, 80, 1);
+        app.focus = Focus::NameList;
+        let mouse = |kind| MouseEvent { kind, column: 5, row: 0, modifiers: KeyModifiers::NONE };
+        app.handle_mouse(mouse(MouseEventKind::ScrollDown));
+        assert_eq!(app.active_section, Section::Constraints);
+        app.handle_mouse(mouse(MouseEventKind::ScrollUp));
+        assert_eq!(app.active_section, Section::Variables);
     }
 }

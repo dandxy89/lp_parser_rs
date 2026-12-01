@@ -158,7 +158,7 @@ In diff mode, press `w` to export the diff as `lp_diff_report_<timestamp>.csv` i
 | `[` / `]`    | Previous / next section   |
 | `<` / `>`    | Narrow / widen the sidebar |
 | `M`          | Toggle mouse capture (off: select text with the terminal) |
-| `Esc`        | Back / clear search       |
+| `Esc`        | Back to the list; in the list, clear an active filter |
 | `Ctrl+p`     | Command palette: fuzzy-find any action |
 | `Ctrl+z`     | Suspend to the shell (Unix) |
 

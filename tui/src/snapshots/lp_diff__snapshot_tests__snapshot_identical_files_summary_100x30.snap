@@ -31,4 +31,4 @@ expression: terminal.backend()
 "│                  │  Integer                      0           0           —                       │"
 "│                  │  General                      0           0           —                       │"
 "╰──────────────────┴───────────────────────────────────────────────────────────────────────────────╯"
-" 0 changes  │  +0 -0 ~0  │  filter:All (0)        1-5:section · S:solve · w:csv · /:search · ?:help "
+" 0 changes  │  +0 -0 ~0  │  filter:All (0)       ←/→:section · j:open · S:solve · /:search · ?:help "

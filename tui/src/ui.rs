@@ -297,6 +297,9 @@ const fn focus_hints(app: &App) -> &'static str {
         let raw = matches!(app.mode, AppMode::Diff) && matches!(app.active_section, Section::Constraints | Section::Objectives);
         return if raw { "j/k:scroll  r:raw  Y:yank detail  h:back  ?:help" } else { "j/k:scroll  Y:yank detail  h:back  ?:help" };
     }
+    if matches!(app.focus, Focus::SectionSelector) {
+        return "\u{2190}/\u{2192}:section  j:open  S:solve  /:search  ?:help";
+    }
     match (app.mode, app.active_section) {
         (_, Section::Summary | Section::Numerics) => "1-5:section  S:solve  w:csv  /:search  ^p:palette  ?:help",
         (AppMode::Diff, Section::Constraints) => "E:what-if  r:raw  +/-/m:filter  s:sort  y:yank  ?:help",
