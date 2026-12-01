@@ -319,4 +319,51 @@ fn bench_reload(c: &mut Criterion) {
     std::fs::remove_dir_all(&dir).expect("temp dir must be removable");
 }
 
+/// The source editor on a model over the plain-text limit: opening it, one
+/// keystroke, and a keystroke followed by waiting for the semantic pass to settle.
+#[cfg(feature = "editor")]
+fn bench_editor(c: &mut Criterion) {
+    use crossterm::event::{KeyCode, KeyEvent};
+
+    // Under the semantic pass's 20 MiB limit (so the pass runs where it is allowed to)
+    // and over the plain-text limit (so the guard applies).
+    let text = big_model(150_000, 75_000);
+    eprintln!("editor bench model: {} bytes", text.len());
+    let path = std::path::Path::new("/nonexistent/big.lp");
+    let mut group = c.benchmark_group("editor");
+    group.sample_size(10);
+    group.measurement_time(std::time::Duration::from_secs(15));
+    group.bench_function("open_15mb", |b| b.iter_with_large_drop(|| editor::Editor::open(black_box(path), black_box(&text), true)));
+    let mut open = editor::Editor::open(path, &text, true);
+    // Typing one character: `i`, the character, `Esc`.
+    group.bench_function("keystroke_15mb", |b| {
+        b.iter(|| {
+            for code in [KeyCode::Char('i'), KeyCode::Char('x'), KeyCode::Esc] {
+                open.handle_key(KeyEvent::from(code), 40);
+            }
+        });
+    });
+    drop(open);
+    group.bench_function("keystroke_then_settle_15mb", |b| {
+        b.iter_batched_ref(
+            || editor::Editor::open(path, &text, true),
+            |editor| {
+                for code in [KeyCode::Char('i'), KeyCode::Char('x'), KeyCode::Esc] {
+                    editor.handle_key(KeyEvent::from(code), 40);
+                }
+                while editor.is_busy() {
+                    editor.tick();
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            },
+            criterion::BatchSize::PerIteration,
+        );
+    });
+    group.finish();
+}
+
+#[cfg(feature = "editor")]
+criterion_group!(benches, bench_detail, bench_overlays, bench_sort, bench_reload, bench_editor);
+#[cfg(not(feature = "editor"))]
 criterion_group!(benches, bench_detail, bench_overlays, bench_sort, bench_reload);
+criterion_main!(benches);

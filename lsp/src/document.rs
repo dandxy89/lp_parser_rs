@@ -32,6 +32,9 @@ pub struct Document {
     /// Latest semantic pass result, if any. May be for an older version;
     /// check [`Document::semantic`].
     pub semantic_result: Option<Arc<SemanticResult>>,
+    /// Text only: no syntax tree is kept in step, so edits cost the text and
+    /// line index alone. See [`Document::plain`].
+    plain: bool,
 }
 
 impl Document {
@@ -40,7 +43,25 @@ impl Document {
     pub fn new(uri: Uri, text: String, version: i32, encoding: Encoding) -> Self {
         let tree = syntax::parse(&text, None);
         let lines = LineIndex::new(&text);
-        Self { uri, text, version, tree, lines, index: OnceLock::new(), encoding, semantic_result: None }
+        Self { uri, text, version, tree, lines, index: OnceLock::new(), encoding, semantic_result: None, plain: false }
+    }
+
+    /// A document that is only text and a line index, for a file too large to
+    /// parse (or not in the grammar's language). No syntax tree is built or
+    /// kept in step with edits, so opening and editing cost the text and line
+    /// index alone; [`Document::tree`] and [`Document::index`] describe an empty
+    /// file, and no language feature may be asked of it.
+    #[must_use]
+    pub fn plain(uri: Uri, text: String, version: i32, encoding: Encoding) -> Self {
+        let tree = syntax::parse("", None);
+        let lines = LineIndex::new(&text);
+        Self { uri, text, version, tree, lines, index: OnceLock::new(), encoding, semantic_result: None, plain: true }
+    }
+
+    /// Whether this is a [`Document::plain`] text-only document.
+    #[must_use]
+    pub const fn is_plain(&self) -> bool {
+        self.plain
     }
 
     /// Apply LSP content changes in order, incrementally reparse and reindex.
@@ -66,7 +87,9 @@ impl Document {
     /// without going through LSP change events. For in-process editors.
     pub fn replace(&mut self, range: Range<usize>, new_text: &str, version: i32) {
         self.edit(range, new_text);
-        self.tree = syntax::parse(&self.text, Some(&self.tree));
+        if !self.plain {
+            self.tree = syntax::parse(&self.text, Some(&self.tree));
+        }
         self.index = OnceLock::new();
         self.version = version;
     }
@@ -80,6 +103,9 @@ impl Document {
         let old_end_position = self.lines.point(range.end);
         self.text.replace_range(range.clone(), new_text);
         self.lines.edit(&self.text, range.clone(), new_text.len());
+        if self.plain {
+            return;
+        }
         let new_end_byte = range.start + new_text.len();
         self.tree.edit(&InputEdit {
             start_byte: range.start,
@@ -216,6 +242,21 @@ mod tests {
         assert_eq!(doc.version, 2);
         assert!(doc.index().entities.iter().any(|e| e.name.as_deref() == Some("limit")), "the stale index is not reused");
         assert_eq!(doc.tree.root_node().to_sexp(), syntax::parse(&doc.text, None).root_node().to_sexp());
+    }
+
+    #[test]
+    fn a_plain_document_edits_text_and_lines_without_a_tree() {
+        let mut doc = Document::plain(uri(), BASE.to_owned(), 1, Encoding::Utf8);
+        assert!(doc.is_plain());
+        assert_eq!(doc.tree.root_node().end_byte(), 0, "no tree is built for the text");
+        let at = BASE.find("c2").unwrap();
+        doc.replace(at..at + 2, "limit\nsecond", 2);
+        assert_eq!(doc.version, 2);
+        assert!(doc.text.contains("limit\nsecond: x - y"));
+        assert_eq!(doc.lines.line_count(), LineIndex::new(&doc.text).line_count(), "the line index follows the edit");
+        assert_eq!(doc.lines.line_count(), LineIndex::new(BASE).line_count() + 1);
+        assert_eq!(doc.tree.root_node().end_byte(), 0, "the tree stays empty");
+        assert!(!Document::new(uri(), BASE.to_owned(), 1, Encoding::Utf8).is_plain());
     }
 
     #[test]

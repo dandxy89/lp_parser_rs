@@ -498,6 +498,8 @@ Built with `cargo install --locked --path tui --features editor`, `v` opens the 
 | Insert | text, `Enter` (keeps indent), `Backspace`, `Delete`, arrows, `Tab`, `Ctrl-n` completion, `Esc` |
 | Command | `:w`, `:q`, `:q!`, `:wq`, `:x`, `:format`, `:rename NAME` (variable or constraint under the cursor), `:actions` |
 
+An LP file over 8 MB opens as plain text: the syntax tree and the language features (diagnostics, `gd`, `gr`, `K`, `:format`, `:rename`, `:actions`) are off, and the status line says so. Opening and typing then cost the text alone (a 15 MB model opens in about 2 ms instead of 0.6 s, and a keystroke costs well under a millisecond), so a generated model can still take a quick correction. `:w` reloads the parsed views on the background worker.
+
 Not supported: counts, text objects, visual mode, registers, dot-repeat, folds. Diagnostics (syntax errors at once; model analysis after a 300 ms pause) appear in the gutter as `E` / `W`. MPS files get a smaller set from a line-oriented index of ROWS, COLUMNS, RHS, RANGES and BOUNDS names: `gd`, `gr`, `K` and `:rename` work on rows and columns (free-format spacing is assumed, so a rename in a fixed-format file can shift columns), and the real parser's error, if any, shows as one diagnostic. `:format`, `:actions` and completion are LP only. Other files open as plain text.
 
 `:w` writes atomically (a temporary file, then a rename) and re-parses both inputs so the parsed views match the disk. With `--watch`, an on-disk change while the buffer has unsaved edits is not applied; the buffer is kept.

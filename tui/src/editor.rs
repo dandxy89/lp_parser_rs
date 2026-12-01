@@ -36,6 +36,10 @@ const SEMANTIC_DEBOUNCE: Duration = Duration::from_millis(300);
 const LIVE_DIAGNOSTICS_LIMIT: usize = 2 * 1024 * 1024;
 /// Above this size the background semantic pass is not run at all.
 const SEMANTIC_LIMIT: usize = 20 * 1024 * 1024;
+/// Above this size an LP file opens as plain text: no syntax tree, no language
+/// features. Building the tree and index on the UI thread takes about a second
+/// and a gigabyte at 20 MB, and every pause in typing repeats the work.
+const PLAIN_TEXT_LIMIT: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -88,6 +92,8 @@ pub struct Editor {
     pub lsp: bool,
     /// An MPS file: name navigation and rename from a line-oriented index.
     pub mps: bool,
+    /// Opened as plain text because the file is over [`PLAIN_TEXT_LIMIT`].
+    too_large: bool,
     mps_index: Option<(i32, MpsIndex)>,
     pub cursor: usize,
     /// Preferred display column for vertical motion.
@@ -123,14 +129,30 @@ pub struct Editor {
 
 impl Editor {
     /// Open `text` (the file's contents) for editing. `lsp` enables language features.
+    ///
+    /// A file with no language support (MPS, anything else) or over
+    /// [`PLAIN_TEXT_LIMIT`] opens as plain text, without a syntax tree.
     pub fn open(path: &Path, text: &str, lsp: bool) -> Self {
+        Self::open_with_limit(path, text, lsp, PLAIN_TEXT_LIMIT)
+    }
+
+    /// [`Editor::open`] with the plain-text size limit given, so a test needs no 8 MB string.
+    fn open_with_limit(path: &Path, text: &str, lsp: bool, plain_limit: usize) -> Self {
         let uri: Uri = "file:///source.lp".parse().expect("constant URI parses");
-        let doc = Document::new(uri, text.to_owned(), 1, Encoding::Utf8);
+        let too_large = lsp && text.len() > plain_limit;
+        let mps = !lsp && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mps"));
+        let lsp = lsp && !too_large;
+        let doc = if lsp {
+            Document::new(uri, text.to_owned(), 1, Encoding::Utf8)
+        } else {
+            Document::plain(uri, text.to_owned(), 1, Encoding::Utf8)
+        };
         let mut editor = Self {
             doc,
             path: path.to_owned(),
             lsp,
-            mps: !lsp && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mps")),
+            mps,
+            too_large,
             mps_index: None,
             cursor: 0,
             want_col: 0,
@@ -147,7 +169,8 @@ impl Editor {
             dirty: false,
             saved: false,
             height: 24,
-            message: None,
+            message: too_large
+                .then(|| format!("plain text: language features are off for a file over {} MB", PLAIN_TEXT_LIMIT / (1024 * 1024))),
             popup: None,
             diagnostics: Vec::new(),
             config: Config::default(),
@@ -410,8 +433,13 @@ impl Editor {
 
     fn need_lsp(&mut self) -> bool {
         if !self.lsp {
-            let hint =
-                if self.mps { "this feature is only available for LP files" } else { "language features are only available for LP files" };
+            let hint = if self.mps {
+                "this feature is only available for LP files"
+            } else if self.too_large {
+                "language features are off for a file this large"
+            } else {
+                "language features are only available for LP files"
+            };
             self.message = Some(hint.to_owned());
         }
         self.lsp
@@ -696,7 +724,12 @@ impl Editor {
             }
             return;
         }
-        let labelled = self.doc.index().entities.iter().find(|e| e.name.as_deref() == Some(name)).and_then(|e| e.name_range.clone());
+        // Without a syntax tree (plain text) there is no index: the word scan below finds it.
+        let labelled = if self.doc.is_plain() {
+            None
+        } else {
+            self.doc.index().entities.iter().find(|e| e.name.as_deref() == Some(name)).and_then(|e| e.name_range.clone())
+        };
         let found = labelled.map(|range| range.start).or_else(|| {
             let text = self.text();
             text.match_indices(name).map(|(at, _)| at).find(|&at| {
@@ -718,10 +751,22 @@ impl Editor {
             let cursor = self.cursor;
             return self.mps_index().site_at(cursor).map(|site| site.name.clone());
         }
-        let index = self.doc.index();
         let offset = self.cursor;
+        if self.doc.is_plain() {
+            return self.word_at(offset);
+        }
+        let index = self.doc.index();
         let from_entity = index.entities.iter().find(|e| e.range.contains(&offset)).and_then(|e| e.name.clone());
         from_entity.or_else(|| index.symbol_at(offset).map(|(range, _)| self.doc.slice(range).to_owned()))
+    }
+
+    /// The name-like word covering `offset`, for a document with no syntax tree.
+    fn word_at(&self, offset: usize) -> Option<String> {
+        let text = self.text();
+        let word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '[' | ']' | '(' | ')' | '$' | '~' | '&' | '#' | '@');
+        let start = text[..offset].char_indices().rev().take_while(|&(_, c)| word(c)).last().map_or(offset, |(at, _)| at);
+        let end = text[offset..].char_indices().find(|&(_, c)| !word(c)).map_or(text.len(), |(at, _)| offset + at);
+        (start < end).then(|| text[start..end].to_owned())
     }
 
     // ----- saving -----
@@ -1403,6 +1448,27 @@ mod tests {
         assert!(std::fs::read_to_string(&path).expect("saved").starts_with('x'));
         assert!(!path.with_extension("lp_diff.tmp").exists(), "the temporary file is renamed away");
         std::fs::remove_dir_all(&dir).expect("cleanup");
+    }
+
+    #[test]
+    fn a_file_over_the_plain_text_limit_opens_without_a_tree_and_stays_idle() {
+        let mut e = Editor::open_with_limit(Path::new("/nonexistent/big.lp"), LP, true, LP.len() - 1);
+        assert!(e.doc.is_plain(), "no syntax tree is built");
+        assert!(!e.lsp && !e.mps);
+        assert!(e.message.as_deref().is_some_and(|m| m.contains("plain text")), "the user is told: {:?}", e.message);
+        // Editing, undo and saving the text still work, with nothing pending afterwards.
+        keys(&mut e, "ix");
+        assert!(e.text().starts_with('x'));
+        keys(&mut e, "\x1b");
+        e.tick();
+        assert!(!e.is_busy(), "no analysis is ever scheduled");
+        keys(&mut e, "K");
+        assert!(e.message.as_deref().is_some_and(|m| m.contains("this large")), "{:?}", e.message);
+        // Jumping to a name falls back to the word scan.
+        e.goto_name("c1");
+        assert_eq!(&e.text()[e.cursor..e.cursor + 2], "c1");
+        e.set_cursor(e.text().find("c1").unwrap());
+        assert_eq!(keys(&mut e, "\n"), Outcome::SelectEntry("c1".to_owned()));
     }
 
     #[test]
