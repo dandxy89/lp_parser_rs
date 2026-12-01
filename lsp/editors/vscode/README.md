@@ -35,6 +35,7 @@ Prebuilt binaries are on the [releases page](https://github.com/dandxy89/lp_pars
   - *Show Coefficient Matrix*: sparse matrix on a canvas, density overview for large models, click a cell to open the row (Shift-click for the column)
   - *Show Dependency Graph*: bipartite constraint/variable graph with search, component filter, neighbour highlighting and focus
   - *Compare Models*: mathematical diff against Git HEAD, the last saved file or another file; click a row to open it
+  - *Probe MIP Root*: where a MIP stands before it branches (presolve, LP relaxation bound, bound after cuts, incumbent, fractional columns by name family) as a Markdown report, with the solver's measurements kept apart from a labelled heuristic reading; needs the `lp-highs` helper
   - *Solve Model* and *Diagnose Infeasibility*: results panel (status, objective, activities, slack, duals, binding) and an infeasibility tree; needs the `lp-highs` helper (`lp.solver.path`). Solution values also appear as hover text and inlay hints (`lp.solution.inlayHints`)
   - *Explain Constraint* / *Explain Variable*: terms, bounds, activity range, related rows and diagnostics (also in the editor context menu)
   - *Export Model Report*: writes a Markdown report to a file you choose and opens its preview. It covers statistics, objectives, constraints, bounds, variable types and warnings (diagnostics grouped by category)

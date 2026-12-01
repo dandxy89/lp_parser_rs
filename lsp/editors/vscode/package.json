@@ -192,6 +192,12 @@
         "enablement": "lp.supports.solve"
       },
       {
+        "command": "lp.probe",
+        "title": "Probe MIP Root",
+        "category": "LP",
+        "enablement": "lp.supports.probe"
+      },
+      {
         "command": "lp.showModelExplorer",
         "title": "Show Model Explorer",
         "category": "LP",
@@ -296,6 +302,10 @@
         },
         {
           "command": "lp.solve",
+          "when": "editorLangId == lp"
+        },
+        {
+          "command": "lp.probe",
           "when": "editorLangId == lp"
         },
         {

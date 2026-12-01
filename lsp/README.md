@@ -134,6 +134,7 @@ ignore them, and the standard features work without them.
 | `lp/matrix` | The sparse coefficient matrix, as exact entries or a density raster for large models. |
 | `lp/diff` | The mathematical difference between the buffer and another copy of the model. |
 | `lp/solve` | Solves the document through the `lp-highs` helper. Cancellable; it reports progress as it runs. |
+| `lp/probe` | Triages a MIP at its root through the same helper: presolve reductions, the LP relaxation's bound, the bound after the root's cuts, the incumbent the root heuristics found, and the fractional integer columns grouped by name family, plus heuristic verdicts (weak bound, no incumbent, symmetry). Options: `timeLimit`, `threads`, `mipMaxNodes` (nodes to search past the root). Cancellable; read-only. Needs a helper speaking protocol 2. |
 | `lp/solverInfo` | Whether the helper is available, its version and the HiGHS version it links. |
 
 The notification `lp/solutionChanged` tells clients that the solution for a document has changed.
@@ -145,7 +146,7 @@ CPLEX, Gurobi, CBC and GLPK are not supported by the editor.
 
 ## Editor setup
 
-**Restricted mode.** A client that sets `initializationOptions.workspaceTrusted` to `false` (any non-boolean value counts as untrusted) gets `lp/solve` and `lp/solverInfo` that find `lp-highs` only next to `lp-lsp`; `solver.path` and `PATH` are ignored.
+**Restricted mode.** A client that sets `initializationOptions.workspaceTrusted` to `false` (any non-boolean value counts as untrusted) gets `lp/solve`, `lp/probe` and `lp/solverInfo` that find `lp-highs` only next to `lp-lsp`; `solver.path` and `PATH` are ignored.
 
 **VS Code**: build and install the extension in [`editors/vscode`](editors/vscode).
 

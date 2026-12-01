@@ -7,6 +7,7 @@
 //! without conflict. Actions that start background work (solves, analyses)
 //! are also spawned from here.
 
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
@@ -215,6 +216,7 @@ impl App {
             PaletteCommand::Presolve => self.open_presolve(),
             PaletteCommand::Diagnostics => self.open_diagnostics(),
             PaletteCommand::SolveProfile => self.open_profile(),
+            PaletteCommand::Probe => self.open_probe(),
             PaletteCommand::UnboundedRay => self.open_unbounded_ray(),
             PaletteCommand::Iis => self.open_iis(),
             PaletteCommand::Ranging => self.open_ranging(),
@@ -1114,7 +1116,7 @@ impl App {
         self.spawn_pane(PaneTarget::PresolveLog, "HiGHS presolve", move || {
             let report = crate::highs_presolve::highs_presolve(&problem)?;
             let lines = crate::widgets::presolve::highs_log_lines(&report);
-            let export = ("highs_presolve.txt", report.log_text());
+            let export = ("highs_presolve.txt", crate::highs_presolve::log_text(&report));
             Ok((crate::state::ScrollPane { lines, scroll: 0, export: Some(export) }, None))
         });
     }
@@ -1316,6 +1318,7 @@ impl App {
 
     /// Discard any in-flight or finished analysis.
     fn close_analysis(&mut self) {
+        self.analysis.cancel();
         self.analysis = AnalysisState::Idle;
         self.receive_analysis = None;
     }
@@ -1338,6 +1341,15 @@ impl App {
     where
         F: FnOnce(&LpProblem) -> Result<crate::state::ScrollPane, String> + Send + 'static,
     {
+        self.spawn_cancellable_analysis(label, problem, move |problem, _| build(problem));
+    }
+
+    /// [`spawn_analysis_on`](Self::spawn_analysis_on) for a worker that polls
+    /// `cancel`, which is set when the pane is closed so it can stop early.
+    fn spawn_cancellable_analysis<F>(&mut self, label: &'static str, problem: Arc<LpProblem>, build: F)
+    where
+        F: FnOnce(&LpProblem, &AtomicBool) -> Result<crate::state::ScrollPane, String> + Send + 'static,
+    {
         if matches!(self.analysis, AnalysisState::Running { .. }) {
             self.flash_warn(format!("{label}: already running"));
             return;
@@ -1347,7 +1359,8 @@ impl App {
             return;
         }
 
-        self.analysis = AnalysisState::Running { label, started: Instant::now() };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.analysis = AnalysisState::Running { label, started: Instant::now(), cancel: Arc::clone(&cancel) };
         let (sender, receiver) = mpsc::channel();
         self.receive_analysis = Some(receiver);
 
@@ -1356,7 +1369,7 @@ impl App {
             // is a supported action ("any key to cancel"), so a failed send is
             // expected and deliberately silent: stderr is the alternate screen
             // ratatui is drawing into, and printing there garbles the frame.
-            drop(sender.send(build(&problem)));
+            drop(sender.send(build(&problem, &cancel)));
         });
     }
 
@@ -1431,6 +1444,29 @@ impl App {
                 lines: crate::widgets::profile::build_lines(&profile),
                 scroll: 0,
                 export: Some(("solve_profile.txt", crate::widgets::profile::export_text(&profile))),
+            })
+        });
+    }
+
+    /// `O` — triage a MIP at its root: relaxation, cuts, incumbent, fractional columns.
+    ///
+    /// Up to four stages of 30 s each (a presolve, the LP relaxation, the root,
+    /// and a search when nodes are allowed).
+    /// Closing the pane sets the worker's cancel flag, which `HiGHS` polls, so the
+    /// solves stop instead of running on to their limits.
+    pub(crate) fn open_probe(&mut self) {
+        self.spawn_cancellable_analysis("MIP probe", Arc::clone(&self.problem1), |problem, cancel| {
+            let solver = lp_highs::protocol::SolverId {
+                name: "HiGHS".to_owned(),
+                version: lp_highs::highs_version(),
+                helper: concat!("lp_diff ", env!("CARGO_PKG_VERSION")).to_owned(),
+            };
+            let outcome = lp_highs::probe::probe_problem(problem, &lp_highs::probe::ProbeParams::default(), solver, cancel, &mut |_| {})
+                .map_err(|error| error.to_string())?;
+            Ok(crate::state::ScrollPane {
+                lines: crate::widgets::probe::build_lines(&outcome),
+                scroll: 0,
+                export: Some(("mip_probe.txt", crate::widgets::probe::export_text(&outcome))),
             })
         });
     }
@@ -1975,11 +2011,23 @@ mod tests {
     #[test]
     fn a_running_analysis_can_be_cancelled() {
         let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::REDUCIBLE_LP);
-        app.analysis = AnalysisState::Running { label: "Solve profile", started: Instant::now() };
+        app.analysis = AnalysisState::Running { label: "Solve profile", started: Instant::now(), cancel: Arc::default() };
 
         app.handle_key(KeyEvent::from(KeyCode::Esc));
         assert!(!app.analysis.is_open(), "Esc cancels a running analysis");
         assert!(app.receive_analysis.is_none(), "cancelling must drop the channel");
+    }
+
+    /// Closing the pane tells the worker to stop, so a probe's solves do not
+    /// run on to their limits.
+    #[test]
+    fn closing_a_running_analysis_sets_its_cancel_flag() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::REDUCIBLE_LP);
+        let cancel = Arc::new(AtomicBool::new(false));
+        app.analysis = AnalysisState::Running { label: "MIP probe", started: Instant::now(), cancel: Arc::clone(&cancel) };
+
+        app.handle_key(KeyEvent::from(KeyCode::Esc));
+        assert!(cancel.load(std::sync::atomic::Ordering::Relaxed), "the worker is told to stop");
     }
 
     /// The analysis overlay must take keys ahead of normal mode, or `j` would
@@ -2026,6 +2074,43 @@ mod tests {
 
         app.handle_key(KeyEvent::from(KeyCode::Esc));
         assert!(app.presolve_log.is_none(), "Esc closes the log pane");
+    }
+
+    fn wait_for_analysis(app: &mut App) {
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        while matches!(app.analysis, AnalysisState::Running { .. }) {
+            assert!(Instant::now() < deadline, "the worker never finished");
+            app.poll_solve();
+            std::thread::yield_now();
+        }
+    }
+
+    /// `O` probes a MIP at its root and shows what was measured apart from
+    /// what is guessed.
+    #[test]
+    fn o_probes_a_mip_and_labels_the_heuristic_reading() {
+        let mut app = crate::snapshot_tests::inspect_app_from(
+            "Minimize\n obj: 100 y1 + 100 y2 + x1 + x2\nSubject To\n demand: x1 + x2 >= 50\n link1: x1 - 1000 y1 <= 0\n link2: x2 - 1000 y2 <= 0\nBinary\n y1 y2\nEnd\n",
+        );
+        app.handle_key(KeyEvent::from(KeyCode::Char('O')));
+        wait_for_analysis(&mut app);
+        let pane = app.analysis.pane().expect("O opens the probe pane");
+        let text: Vec<String> = pane.lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect();
+        assert!(text.iter().any(|l| l.contains("root bound 55")), "{text:?}");
+        assert!(text.iter().any(|l| l.contains("Heuristic reading")), "{text:?}");
+        assert_eq!(pane.export.as_ref().map(|(name, _)| *name), Some("mip_probe.txt"));
+    }
+
+    /// A model with nothing to branch on is refused with a reason, not probed.
+    #[test]
+    fn o_on_a_pure_lp_says_there_is_no_root_to_probe() {
+        let mut app = crate::snapshot_tests::inspect_app_from(crate::snapshot_tests::BASE_LP);
+        app.handle_key(KeyEvent::from(KeyCode::Char('O')));
+        wait_for_analysis(&mut app);
+        assert!(
+            matches!(&app.analysis, AnalysisState::Failed { error, .. } if error.contains("no integer or binary columns")),
+            "an LP has no root to probe"
+        );
     }
 
     /// `a` is all-or-nothing in one key: everything off if anything is on,

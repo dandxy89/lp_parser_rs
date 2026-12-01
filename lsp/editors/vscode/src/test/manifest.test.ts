@@ -114,9 +114,10 @@ describe('package.json contributions', () => {
     const views = fs.readFileSync(path.join(extensionRoot, 'src', 'views', 'index.ts'), 'utf8');
     const explorer = fs.readFileSync(path.join(extensionRoot, 'src', 'modelViews.ts'), 'utf8');
     const report = fs.readFileSync(path.join(extensionRoot, 'src', 'report.ts'), 'utf8');
+    const probe = fs.readFileSync(path.join(extensionRoot, 'src', 'probe.ts'), 'utf8');
     for (const feature of FEATURE_COMMANDS) {
       const registered = (text: string): boolean => new RegExp(`registerCommand\\(\\s*'${feature.command}'`).test(text);
-      assert.ok(registered(views) || registered(explorer) || registered(report), `${feature.command} is registered`);
+      assert.ok(registered(views) || registered(explorer) || registered(report) || registered(probe), `${feature.command} is registered`);
     }
   });
 

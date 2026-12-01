@@ -4,7 +4,7 @@
 // (Content-Length framing) to drive the views, with fixed answers for the model in
 // workspace/model.lp. It is not a language server; the real one is tested in lsp/.
 
-const REQUESTS = ['lp/model', 'lp/explain', 'lp/graph', 'lp/matrix', 'lp/diff', 'lp/solve', 'lp/solverInfo'];
+const REQUESTS = ['lp/model', 'lp/explain', 'lp/graph', 'lp/matrix', 'lp/diff', 'lp/solve', 'lp/probe', 'lp/solverInfo'];
 
 const range = (line, start, end) => ({ start: { line, character: start }, end: { line, character: end } });
 

@@ -53,6 +53,7 @@ suite('LP extension host', () => {
       'lp.showDependencyGraph',
       'lp.compareModels',
       'lp.solve',
+      'lp.probe',
       'lp.diagnoseInfeasibility',
       'lp.explainConstraint',
       'lp.explainVariable',

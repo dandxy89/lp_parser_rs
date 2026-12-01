@@ -6,6 +6,7 @@ export const LP_REQUESTS = [
   'lp/matrix',
   'lp/diff',
   'lp/solve',
+  'lp/probe',
   'lp/solverInfo',
 ] as const;
 

@@ -637,7 +637,10 @@ async fn the_custom_requests_are_advertised() {
     let init = h.open_with("file:///tmp/adv.lp", MODEL, no_solver()).await;
     let lp = &init["capabilities"]["experimental"]["lp"];
     assert_eq!(lp["protocol"], 1);
-    assert_eq!(lp["requests"], json!(["lp/model", "lp/explain", "lp/graph", "lp/matrix", "lp/diff", "lp/solve", "lp/solverInfo"]));
+    assert_eq!(
+        lp["requests"],
+        json!(["lp/model", "lp/explain", "lp/graph", "lp/matrix", "lp/diff", "lp/solve", "lp/probe", "lp/solverInfo"])
+    );
     assert_eq!(lp["notifications"], json!(["lp/solutionChanged"]));
     assert_eq!(lp["solver"], false, "no helper at the configured path");
     assert_eq!(h.request("shutdown", Value::Null).await, Value::Null);
@@ -893,11 +896,11 @@ mod fake_solver {
 
     use super::*;
 
-    const OK_RESPONSE: &str = r#"{"protocol":1,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Optimal","objectiveValue":4.0,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[{"name":"x","value":0.0,"reducedCost":1.0},{"name":"y","value":2.0,"reducedCost":0.0}],"constraints":[{"name":"c1","activity":2.0,"dual":2.0,"slack":0.0,"binding":true},{"name":"c2","activity":-2.0,"dual":0.0,"slack":10.0,"binding":false}],"skipped":{"sos":0},"infeasibility":null,"log":null}}"#;
+    const OK_RESPONSE: &str = r#"{"protocol":2,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Optimal","objectiveValue":4.0,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[{"name":"x","value":0.0,"reducedCost":1.0},{"name":"y","value":2.0,"reducedCost":0.0}],"constraints":[{"name":"c1","activity":2.0,"dual":2.0,"slack":0.0,"binding":true},{"name":"c2","activity":-2.0,"dual":0.0,"slack":10.0,"binding":false}],"skipped":{"sos":0},"infeasibility":null,"log":null}}"#;
 
-    const INFEASIBLE_RESPONSE: &str = r#"{"protocol":1,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Infeasible","objectiveValue":null,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[],"constraints":[],"skipped":{"sos":0},"infeasibility":{"method":"iis","constraints":[{"name":"c1","side":"lower"},{"name":"c2","side":"upper"}],"bounds":[{"variable":"x","side":"upper"}]},"log":null}}"#;
+    const INFEASIBLE_RESPONSE: &str = r#"{"protocol":2,"ok":true,"result":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"status":"Infeasible","objectiveValue":null,"timings":{"buildMs":1,"solveMs":2,"extractMs":0},"variables":[],"constraints":[],"skipped":{"sos":0},"infeasibility":{"method":"iis","constraints":[{"name":"c1","side":"lower"},{"name":"c2","side":"upper"}],"bounds":[{"variable":"x","side":"upper"}]},"log":null}}"#;
 
-    const INFO: &str = r#"{"name":"lp-highs","version":"0.1.0","protocol":1,"highs":"1.11.0"}"#;
+    const INFO: &str = r#"{"name":"lp-highs","version":"0.1.0","protocol":2,"highs":"1.11.0"}"#;
 
     /// A helper script: `info` prints [`INFO`], `solve` runs `solve_body`.
     fn helper(dir: &Path, solve_body: &str) -> PathBuf {
@@ -971,7 +974,7 @@ mod fake_solver {
         let info = h.request("lp/solverInfo", json!({})).await;
         assert_eq!(
             (info["available"].clone(), info["helperVersion"].clone(), info["highsVersion"].clone(), info["protocol"].clone()),
-            (json!(true), json!("0.1.0"), json!("1.11.0"), json!(1))
+            (json!(true), json!("0.1.0"), json!("1.11.0"), json!(2))
         );
 
         let result = h
@@ -995,7 +998,7 @@ mod fake_solver {
         let request: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("request.json")).unwrap()).unwrap();
         assert_eq!(
             (request["protocol"].clone(), request["format"].clone(), request["text"].clone()),
-            (json!(1), json!("lp"), json!(MODEL))
+            (json!(2), json!("lp"), json!(MODEL))
         );
         assert_eq!(
             (request["options"]["timeLimit"].clone(), request["options"]["mipRelGap"].clone(), request["diagnose"].clone()),
@@ -1172,17 +1175,17 @@ mod fake_solver {
             ("cat > /dev/null\necho 'not json'", "solverFailed", "invalid JSON"),
             ("cat > /dev/null\necho '{\"protocol\":2,\"ok\":true}'", "solverFailed", "wrong protocol"),
             (
-                "cat > /dev/null\necho '{\"protocol\":1,\"ok\":false,\"error\":{\"kind\":\"unsupportedModel\",\"message\":\"indicator constraints\"}}'",
+                "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"unsupportedModel\",\"message\":\"indicator constraints\"}}'",
                 "unsupportedModel",
                 "unsupported",
             ),
             (
-                "cat > /dev/null\necho '{\"protocol\":1,\"ok\":false,\"error\":{\"kind\":\"parseError\",\"message\":\"bad\"}}'",
+                "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"parseError\",\"message\":\"bad\"}}'",
                 "parseError",
                 "helper parse error",
             ),
             (
-                "cat > /dev/null\necho '{\"protocol\":1,\"ok\":false,\"error\":{\"kind\":\"protocol\",\"message\":\"bad request\"}}'\nexit 2",
+                "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"protocol\",\"message\":\"bad request\"}}'\nexit 2",
                 "solverFailed",
                 "protocol error",
             ),
@@ -1214,15 +1217,37 @@ mod fake_solver {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_helper_with_another_protocol_is_unavailable() {
         let dir = temp_dir("solve-protocol");
-        let helper = helper_with_info(&dir, r#"{"name":"lp-highs","version":"9.0.0","protocol":2,"highs":"2.0.0"}"#, "exit 2");
+        let helper = helper_with_info(&dir, r#"{"name":"lp-highs","version":"9.0.0","protocol":3,"highs":"2.0.0"}"#, "exit 2");
         let uri = model_uri(&dir);
         let mut h = Harness::start();
         let init = h.open_with(&uri, MODEL, settings(&helper)).await;
         assert_eq!(init["capabilities"]["experimental"]["lp"]["solver"], false);
         let info = h.request("lp/solverInfo", json!({})).await;
-        assert!(info["reason"].as_str().is_some_and(|r| r.contains("protocol 2") && r.contains("expects protocol 1")), "{info}");
+        assert!(info["reason"].as_str().is_some_and(|r| r.contains("protocol 3") && r.contains("expects protocol 2")), "{info}");
         let error = h.call("lp/solve", json!({ "textDocument": doc(&uri) })).await.expect_err("mismatch");
         assert_eq!(data_kind(&error), Some("solverUnavailable".to_owned()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_version_one_helper_still_solves_but_cannot_probe() {
+        let dir = temp_dir("solve-v1");
+        let response = OK_RESPONSE.replacen("\"protocol\":2", "\"protocol\":1", 1);
+        let helper =
+            helper_with_info(&dir, r#"{"name":"lp-highs","version":"0.1.0","protocol":1,"highs":"1.11.0"}"#, &answering(&dir, &response));
+        let uri = model_uri(&dir);
+        let mut h = Harness::start();
+        let init = h.open_with(&uri, MODEL, settings(&helper)).await;
+        assert_eq!(init["capabilities"]["experimental"]["lp"]["solver"], true);
+
+        let result = h.request("lp/solve", json!({ "textDocument": doc(&uri) })).await;
+        assert_eq!(result["status"], "Optimal");
+        let request: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("request.json")).unwrap()).unwrap();
+        assert_eq!(request["protocol"], 1, "a version-1 helper is spoken to in version 1");
+
+        let error = h.call("lp/probe", json!({ "textDocument": doc(&uri) })).await.expect_err("no probe at version 1");
+        assert_eq!(data_kind(&error), Some("solverUnavailable".to_owned()));
+        assert!(error.message.contains("upgrade lp-highs"), "{error:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1258,6 +1283,63 @@ mod fake_solver {
         assert_gone(&pid).await;
         // The server carries on.
         assert_eq!(h.request("lp/model", json!({ "textDocument": doc(&uri) })).await["summary"]["constraints"], 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    const PROBE_RESPONSE: &str = r#"{"protocol":2,"ok":true,"probe":{"solver":{"name":"HiGHS","version":"1.11.0","helper":"lp-highs 0.1.0"},"measured":{"presolve":null,"relaxationStatus":"Optimal","rootBound":55.0,"rootStatus":"ReachedSolutionLimit","boundAfterCuts":100.0,"incumbent":150.0,"gapAfterCuts":0.33,"rootNodes":1,"integerColumns":2,"fractionalColumns":1,"fractionalFamilies":[{"family":"y","fractional":1,"total":2}],"familiesTruncated":false},"verdicts":[{"code":"weakBound","certainty":"heuristic","message":"weak"}],"timings":{"buildMs":0,"presolveMs":0,"relaxationMs":0,"rootMs":1,"searchMs":0},"notes":[]}}"#;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_probe_asks_the_helper_for_probe_mode_and_returns_its_measurements() {
+        let dir = temp_dir("probe-ok");
+        let helper = helper(&dir, &answering(&dir, PROBE_RESPONSE));
+        let uri = model_uri(&dir);
+        let mut h = Harness::start();
+        h.open_with(&uri, MODEL, settings(&helper)).await;
+        assert_eq!(h.request("lp/solverInfo", json!({})).await["protocol"], 2);
+
+        let result = h.request("lp/probe", json!({ "textDocument": doc(&uri), "options": { "mipMaxNodes": 200 } })).await;
+        assert_eq!((result["uri"].clone(), result["version"].clone()), (json!(uri), json!(1)));
+        assert_eq!(result["measured"]["rootBound"], 55.0);
+        assert_eq!(result["measured"]["fractionalFamilies"][0]["family"], "y");
+        assert_eq!(result["verdicts"][0]["certainty"], "heuristic");
+
+        let request: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("request.json")).unwrap()).unwrap();
+        assert_eq!(
+            (request["protocol"].clone(), request["mode"].clone(), request["text"].clone()),
+            (json!(2), json!("probe"), json!(MODEL))
+        );
+        assert_eq!((request["options"]["timeLimit"].clone(), request["options"]["mipMaxNodes"].clone()), (json!(30.0), json!(200)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_probe_error_keeps_its_kind() {
+        let dir = temp_dir("probe-error");
+        let body = "cat > /dev/null\necho '{\"protocol\":2,\"ok\":false,\"error\":{\"kind\":\"unsupportedModel\",\"message\":\"indicator constraint ind is not supported by the HiGHS solver\"}}'";
+        let helper = helper(&dir, body);
+        let uri = model_uri(&dir);
+        let mut h = Harness::start();
+        h.open_with(&uri, MODEL, settings(&helper)).await;
+        let error = h.call("lp/probe", json!({ "textDocument": doc(&uri) })).await.expect_err("unsupported");
+        assert_eq!((code(&error), data_kind(&error)), (-32803, Some("unsupportedModel".to_owned())), "{error:?}");
+        assert!(error.message.contains("indicator constraint ind"), "{error:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cancelling_a_probe_kills_the_helper() {
+        let dir = temp_dir("probe-cancel");
+        let helper = helper(&dir, &hanging(&dir));
+        let uri = model_uri(&dir);
+        let mut h = Harness::start();
+        h.open_with(&uri, MODEL, settings(&helper)).await;
+        let (id, pending) = h.spawn_call("lp/probe", json!({ "textDocument": doc(&uri) })).await;
+        let pid = wait_for(&dir.join("pid")).await;
+        h.cancel(id).await;
+        let error = pending.await.unwrap().expect_err("cancelled");
+        assert_eq!(code(&error), -32800);
+        assert_gone(&pid).await;
+        assert_eq!(h.request("lp/model", json!({ "textDocument": doc(&uri) })).await["summary"]["constraints"], 2, "the server carries on");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

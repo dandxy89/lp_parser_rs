@@ -1,5 +1,5 @@
 //! Custom `lp/*` requests: model explorer, explanations, dependency graph,
-//! coefficient matrix, mathematical diff and the solver.
+//! coefficient matrix, mathematical diff, the solver and its root probe.
 //!
 //! Every handler is a synchronous pure function over a [`Document`] (the
 //! server runs them on the blocking pool), so each can be tested without a
@@ -22,6 +22,7 @@ pub mod explain;
 pub mod graph;
 pub mod matrix;
 pub mod model;
+pub mod probe;
 pub mod sites;
 pub mod solve;
 mod structure;
@@ -49,7 +50,7 @@ pub const PROGRESS_ROWS: usize = 10_000;
 pub const POLL_EVERY: usize = 1024;
 
 /// The methods this server implements, in the order they are advertised.
-pub const REQUESTS: [&str; 7] = ["lp/model", "lp/explain", "lp/graph", "lp/matrix", "lp/diff", "lp/solve", "lp/solverInfo"];
+pub const REQUESTS: [&str; 8] = ["lp/model", "lp/explain", "lp/graph", "lp/matrix", "lp/diff", "lp/solve", "lp/probe", "lp/solverInfo"];
 
 /// Notifications the server sends.
 pub const NOTIFICATIONS: [&str; 1] = ["lp/solutionChanged"];

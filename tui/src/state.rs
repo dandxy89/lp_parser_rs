@@ -2,6 +2,8 @@
 //! state machines, per-section view state, filters, sort modes, the jumplist,
 //! and the command palette's command table.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -117,8 +119,9 @@ pub enum AnalysisState {
     /// No analysis requested.
     Idle,
     /// Running on a background thread. `started` is recorded at launch so the
-    /// overlay can show elapsed time.
-    Running { label: &'static str, started: Instant },
+    /// overlay can show elapsed time. `cancel` is set when the pane is closed,
+    /// for a worker that can be interrupted (see [`AnalysisState::cancel`]).
+    Running { label: &'static str, started: Instant, cancel: Arc<AtomicBool> },
     /// Finished; the pane is on screen.
     Done { label: &'static str, pane: ScrollPane },
     /// Failed with a message.
@@ -137,6 +140,14 @@ impl AnalysisState {
     /// Whether the overlay should be on screen at all.
     pub const fn is_open(&self) -> bool {
         !matches!(self, Self::Idle)
+    }
+
+    /// Ask a running worker to stop. A worker that never reads its flag runs to
+    /// the end and its result is dropped.
+    pub fn cancel(&self) {
+        if let Self::Running { cancel, .. } = self {
+            cancel.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -672,6 +683,7 @@ pub enum PaletteCommand {
     Presolve,
     Diagnostics,
     SolveProfile,
+    Probe,
     UnboundedRay,
     Iis,
     Ranging,
@@ -686,7 +698,7 @@ pub enum PaletteCommand {
 
 impl PaletteCommand {
     /// Every command with its palette label and direct-key hint, in display order.
-    const CMDS: [(Self, &'static str, &'static str); 42] = [
+    const CMDS: [(Self, &'static str, &'static str); 43] = [
         (Self::GoSummary, "Go to Summary", "1"),
         (Self::GoVariables, "Go to Variables", "2"),
         (Self::GoConstraints, "Go to Constraints", "3"),
@@ -719,6 +731,7 @@ impl PaletteCommand {
         (Self::Presolve, "Rewrite: presolve & compare solves", "P"),
         (Self::Diagnostics, "Diagnostics: why is the solve slow?", "D"),
         (Self::SolveProfile, "Solve profile: compare HiGHS configurations", "B"),
+        (Self::Probe, "Probe: where does a MIP stand at the root?", "O"),
         (Self::UnboundedRay, "Unbounded: which variables run to infinity?", "U"),
         (Self::Iis, "Infeasible: the minimal conflicting set (IIS)", "I"),
         (Self::Ranging, "Ranging: how far can a coefficient move?", "R"),

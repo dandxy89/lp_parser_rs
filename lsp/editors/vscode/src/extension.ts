@@ -16,6 +16,7 @@ import { CONVERT_FROM_MPS } from './pure/mps';
 import { createModelClient } from './modelClient';
 import { activeMpsArgs, openConvertedLp } from './mps';
 import { ModelViews, registerModelViews } from './modelViews';
+import { registerProbe } from './probe';
 import { registerReport } from './report';
 import { LpStatusBar } from './statusBar';
 import { setClientProvider } from './views/lpClient';
@@ -56,6 +57,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<LpExte
   modelViews = registerModelViews(context, createModelClient(() => client), statusBar, (message) => outputChannel?.appendLine(message));
   setClientProvider(() => client);
   registerViews(context);
+  registerProbe(context);
   registerReport(context, createModelClient(() => client), (message) => outputChannel?.appendLine(message));
 
   context.subscriptions.push(

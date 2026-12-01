@@ -495,6 +495,7 @@ pub mod highs_query;
 pub mod numerics;
 pub mod palette;
 pub mod presolve;
+pub mod probe;
 pub mod profile;
 pub mod raw_diff;
 pub mod search_popup;

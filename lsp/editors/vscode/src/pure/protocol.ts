@@ -662,3 +662,87 @@ export function parseModelResult(raw: unknown): ModelResult | undefined {
     truncated: asBool(truncated.objectives) || asBool(truncated.constraints) || asBool(truncated.variables),
   };
 }
+
+// ------------------------------------------------------------------ probe
+
+export interface ProbeFamily {
+  readonly family: string;
+  readonly fractional: number;
+  readonly total: number;
+}
+
+export interface ProbeVerdict {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** `lp/probe`: figures read from the solver at a MIP's root, and heuristic readings of them. */
+export interface ProbeResult {
+  readonly version: number | null;
+  readonly solver: { readonly name: string; readonly version: string };
+  readonly presolve?: {
+    readonly rowsBefore: number;
+    readonly rowsAfter: number;
+    readonly colsBefore: number;
+    readonly colsAfter: number;
+    readonly infeasible: boolean;
+  };
+  readonly relaxationStatus: string;
+  readonly rootBound?: number;
+  readonly rootStatus: string;
+  readonly boundAfterCuts?: number;
+  readonly incumbent?: number;
+  readonly gapAfterCuts?: number;
+  readonly integerColumns: number;
+  readonly fractionalColumns: number;
+  readonly families: readonly ProbeFamily[];
+  readonly familiesTruncated: boolean;
+  readonly searchNodes?: number;
+  readonly verdicts: readonly ProbeVerdict[];
+  readonly notes: readonly string[];
+}
+
+export function parseProbeResult(raw: unknown): ProbeResult | undefined {
+  if (!isRecord(raw) || !isRecord(raw.measured)) {
+    return undefined;
+  }
+  const m = raw.measured;
+  const solver = isRecord(raw.solver) ? raw.solver : {};
+  const presolve = isRecord(m.presolve) ? m.presolve : undefined;
+  const search = isRecord(m.search) ? m.search : undefined;
+  const families = asArray(m.fractionalFamilies, LIMITS.listRows).flatMap((item): ProbeFamily[] => {
+    if (!isRecord(item)) {
+      return [];
+    }
+    const fractional = asCount(item.fractional);
+    const total = asCount(item.total);
+    return fractional === undefined || total === undefined ? [] : [{ family: cleanName(item.family), fractional, total }];
+  });
+  const verdicts = asArray(raw.verdicts, 32).flatMap((item): ProbeVerdict[] =>
+    isRecord(item) ? [{ code: cleanText(item.code, 64), message: cleanText(item.message, 1000) }] : [],
+  );
+  const rowsBefore = presolve !== undefined ? asCount(presolve.rowsBefore) : undefined;
+  const rowsAfter = presolve !== undefined ? asCount(presolve.rowsAfter) : undefined;
+  const colsBefore = presolve !== undefined ? asCount(presolve.colsBefore) : undefined;
+  const colsAfter = presolve !== undefined ? asCount(presolve.colsAfter) : undefined;
+  return {
+    version: asVersion(raw.version),
+    solver: { name: cleanName(solver.name), version: cleanText(solver.version, 32) },
+    ...(presolve !== undefined && rowsBefore !== undefined && rowsAfter !== undefined && colsBefore !== undefined && colsAfter !== undefined
+      ? { presolve: { rowsBefore, rowsAfter, colsBefore, colsAfter, infeasible: asBool(presolve.infeasible) } }
+      : {}),
+    relaxationStatus: cleanText(m.relaxationStatus, 64),
+    ...withNumber(m, 'rootBound'),
+    rootStatus: cleanText(m.rootStatus, 64),
+    ...withNumber(m, 'boundAfterCuts'),
+    ...withNumber(m, 'incumbent'),
+    ...withNumber(m, 'gapAfterCuts'),
+    integerColumns: asCount(m.integerColumns) ?? 0,
+    fractionalColumns: asCount(m.fractionalColumns) ?? 0,
+    families,
+    familiesTruncated: asBool(m.familiesTruncated),
+    ...(search !== undefined && asCount(search.nodes) !== undefined ? { searchNodes: asCount(search.nodes) } : {}),
+    verdicts,
+    notes: asArray(raw.notes, 32).flatMap((note) => (typeof note === 'string' ? [cleanText(note, 1000)] : [])),
+  };
+}

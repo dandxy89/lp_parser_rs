@@ -120,7 +120,7 @@ pub fn primary_objective_constant(problem: &LpProblem) -> f64 {
 }
 
 /// Sort variable `NameId`s by resolved name for deterministic column ordering.
-fn sorted_variable_ids(problem: &LpProblem) -> Vec<NameId> {
+pub(crate) fn sorted_variable_ids(problem: &LpProblem) -> Vec<NameId> {
     let mut sorted_var_ids: Vec<NameId> = problem.variables.keys().copied().collect();
     sorted_var_ids.sort_by(|a, b| problem.resolve(*a).cmp(problem.resolve(*b)));
     sorted_var_ids
@@ -501,7 +501,7 @@ unsafe extern "C" fn interrupt_on_cancel(
 }
 
 /// Register [`interrupt_on_cancel`] on `model` for every interrupt point.
-fn register_cancel(model: &mut highs::Model, cancel: &AtomicBool) -> Result<(), String> {
+pub(crate) fn register_cancel(model: &mut highs::Model, cancel: &AtomicBool) -> Result<(), String> {
     let highs = model.as_mut_ptr();
     let user_data = std::ptr::from_ref(cancel).cast_mut().cast::<std::os::raw::c_void>();
     // SAFETY: `highs` is the live model `model` owns. `user_data` points at
