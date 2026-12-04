@@ -1,6 +1,6 @@
 [package]
 name = "lp-highs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version.workspace = true
 description = "HiGHS solver integration for LP/MPS models: solve, infeasibility diagnosis, IIS and ranging, plus a JSON helper protocol"
