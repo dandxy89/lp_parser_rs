@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.0...lp-lsp-v1.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* bump lp-highs requirement to 0.2.0 in lsp and tui ([3bbc86c](https://github.com/dandxy89/lp_parser_rs/commit/3bbc86c8bbbd9d25560b2338d9b193c73afb4a0b))
+
 ## [1.2.0](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.1.0...lp-lsp-v1.2.0) (2026-12-01)
 
 
