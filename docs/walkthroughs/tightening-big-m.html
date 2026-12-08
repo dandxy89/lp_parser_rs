@@ -25,7 +25,7 @@
       "description": "Take a loose big-M constraint from the finding to the suggested tighter coefficient and the editor quick fix, then re-check with diff and the root probe.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "Big-M constraints"}, {"@type": "Thing", "name": "Mixed-integer programming"}, {"@type": "Thing", "name": "LP file format"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,58 +42,88 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
-</nav>
+</header>
 
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 2 *\</p>
-      <h1>Tightening a loose big-M:<span class="line2">finding, fix, re-check.</span></h1>
-      <p class="sub">Four units linked to their switches by M = 2000. The finding names the number, a script or an editor makes the edit, and the diff and the probe say what it bought.</p>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
     </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html" aria-current="page">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">2. Tightening a loose big-M</li></ol></nav>
+        <a class="fixture-pill" href="models/uc_loose.lp" download>↓ uc_loose.lp</a>
+      </div>
+      <h1 id="main-title" tabindex="-1">Tightening a loose big-M: finding, fix, re-check.</h1>
+      <p class="lead">Four units linked to their switches by M = 2000. The finding names the number, a script or an editor makes the edit, and the diff and the probe say what it bought.</p>
+
     <pre tabindex="0" aria-label="The loop in four commands"><code>lp_parser diagnostics uc_loose.lp --code big-m-loose
 ./apply-suggestions.sh uc_loose.lp uc_fixed.lp
 lp_diff --summary uc_loose.lp uc_fixed.lp
 lp-highs probe uc_fixed.lp</code></pre>
-  </div>
-</header>
+    </div>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">The finding</p>
-    <h2>From a loose M to a number</h2>
+<section id="from-a-loose-m-to-a-number" tabindex="-1">
+
+    <h2>From a loose M to a number <a class="anchor-link" href="#from-a-loose-m-to-a-number" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Four units, one period, and every capacity link written with the same M of 2000. Each unit's bound
       says what it can really produce: 300, 250, 200 and 150 MW. The file is <a href="models/uc_loose.lp" download>uc_loose.lp</a>.</p>
@@ -140,13 +170,10 @@ MIP structure: 4 binary and 0 general integer variables
       can reach (<code>p_1 &lt;= 300</code>) when the switch is on. Anything above it only loosens the relaxation.
       The finding reports the ratio; <code>--big-m-ratio</code> (default 2) sets how loose M must be before it is
       reported.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Fix it</p>
-    <h2>From the finding to the edit</h2>
+<section id="from-the-finding-to-the-edit" tabindex="-1">
+
+    <h2>From the finding to the edit <a class="anchor-link" href="#from-the-finding-to-the-edit" aria-label="Link to this section">#</a></h2>
 
     <h3>In a script</h3>
     <p>Each finding carries a machine-readable suggestion: which coefficient, its current value and the proposed one.</p>
@@ -173,13 +200,10 @@ identical to uc_tight.lp apart from the comment line</code></pre>
     <h3>By hand</h3>
     <p>Change the coefficient of the switch in each row and nothing else. The file <a href="models/uc_tight.lp" download>uc_tight.lp</a> is the
       result.</p>
-    
-  </div>
 </section>
-<section id="recheck">
-  <div class="wrap">
-    <p class="sec-label">Re-check</p>
-    <h2>Did it help?</h2>
+<section id="recheck" tabindex="-1">
+
+    <h2>Did it help? <a class="anchor-link" href="#recheck" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Run the static check again, then compare the two files, then measure the root.</p>
 <pre class="tty" tabindex="0" aria-label="Output of lp_parser diagnostics on uc_tight.lp, performance category"><code><span class="dim">$ lp_parser diagnostics uc_tight.lp --category performance | grep -Ev '^    (why|related):'</span>
@@ -222,25 +246,24 @@ Integer columns: 4 (1 fractional in the relaxation)
   u: 1 of 4 fractional
 Verdicts: none
 Note: the root solve proved optimality: presolve, cuts and heuristics closed the gap, so there is nothing to triage</code></pre>
-    <div class="tablewrap"><table>
-      <tr><th></th><th>M = 2000</th><th>M tightened</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Did it help?"><table>
+<thead><tr><th scope="col"></th><th scope="col">M = 2000</th><th scope="col">M tightened</th></tr></thead>
+<tbody>
       <tr><td>LP relaxation bound</td><td>10,686.25</td><td>11,190</td></tr>
       <tr><td>Bound after the root's cuts</td><td>11,610</td><td>11,610</td></tr>
       <tr><td>Relaxation gap to 11,610 (computed)</td><td>8.0%</td><td>3.6%</td></tr>
       <tr><td>Fractional switches at the relaxation</td><td>2 of 4</td><td>1 of 4</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <div class="note"><b>The edit improved the relaxation and made no difference after cuts.</b> HiGHS reaches the same
       bound either way, the probe's reading is empty, and the whole model solves instantly. That is the honest result on
       a four-unit model, and it is what many big models look like too: the cuts repair the first loose rows. What the
       edit buys is a better starting bound and fewer switches to resolve, which matters when the root is expensive,
       and is a smaller risk when presolve cannot do the repair. It is not a promise of a faster solve.</div>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">The sign caveat</p>
-    <h2>Suggestions only for the p - M&middot;u &lt;= 0 form</h2>
+<section id="suggestions-only-for-the-p-m-middot-u-lt-0-form" tabindex="-1">
+
+    <h2>Suggestions only for the p - M&middot;u &lt;= 0 form <a class="anchor-link" href="#suggestions-only-for-the-p-m-middot-u-lt-0-form" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The tool only proposes an edit where one number changes. That is the form
       <code>p - M u &lt;= 0</code>: the switch relaxes the row when it is 1 and the right-hand side stays 0. The same
@@ -284,59 +307,38 @@ MIP structure: 3 binary and 0 general integer variables
       to whoever knows the plant. And they come from propagation of the bounds in the file, so a unit whose real limit
       is looser than the declared one is the modeller's error, not the tool's.</p>
     <p style="margin-top:1.4rem;">Next: <a href="unbounded-big-m.html">an unbounded big-M, and the integrality leak</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#lsp">language server and its quick fixes</a> and the <a href="../index.html#cli-diagnostics">lp_parser diagnostics reference</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="reading-the-findings.html">← Reading the findings</a><a href="index.html">All walkthroughs</a><a href="unbounded-big-m.html">Unbounded big-M and integrality leaks →</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="reading-the-findings.html"><span class="pager-dir">← Previous</span><span class="pager-title">1. Reading the findings</span></a>
+      <a class="next" href="unbounded-big-m.html"><span class="pager-dir">Next →</span><span class="pager-title">3. Unbounded big-M &amp; leaks</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#from-a-loose-m-to-a-number">From a loose M to a number</a></li>
+        <li><a href="#from-the-finding-to-the-edit">From the finding to the edit</a></li>
+        <li><a href="#recheck">Did it help?</a></li>
+        <li><a href="#suggestions-only-for-the-p-m-middot-u-lt-0-form">Suggestions only for the p - M&middot;u &lt;= 0 form</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

@@ -50,86 +50,95 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"></noscript>
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="index.html#library">Library</a>
-      <a href="index.html#cli">CLI</a>
-      <a href="tui.html">TUI</a>
-      <a href="index.html#lsp">LSP</a>
-      <a href="index.html#python">Python</a>
-      <a href="index.html#install">Install</a>
-      <a href="tuning-mip.html">Tuning MIPs</a>
-      <a href="walkthroughs/">Walkthroughs</a>
-      <a href="showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="index.html">Overview</a></li>
+        <li><a href="tui.html" aria-current="page">TUI (lp_diff)</a></li>
+        <li><a href="tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="walkthroughs/">Walkthroughs</a></li>
+        <li><a href="showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
-</nav>
+</header>
 
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← back to overview</a>
-      <p class="eyebrow">\* the terminal model explorer *\</p>
-      <h1>A terminal viewer for LP and MPS models,<span class="line2">with HiGHS built in.</span></h1>
-      <p class="sub"><code>lp_diff</code> opens one LP or MPS file to explore, or two (in any combination) to diff down to the
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="index.html">Overview &amp; CLI</a></li>
+        <li><a href="tui.html" aria-current="page">lp_diff Terminal UI</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="walkthroughs/index.html">Walkthroughs hub</a></li>
+        <li><a href="walkthroughs/reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="walkthroughs/tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="walkthroughs/unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="walkthroughs/root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="walkthroughs/comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="walkthroughs/agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="walkthroughs/sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="index.html">lp_parser_rs</a></li><li aria-current="page">lp_diff Terminal UI</li></ol></nav>
+        
+      </div>
+      <h1 id="main-title" tabindex="-1">A terminal viewer for LP and MPS models, with HiGHS built in.</h1>
+      <p class="lead"><code>lp_diff</code> opens one LP or MPS file to explore, or two (in any combination) to diff down to the
         coefficient. It can solve either with <a href="https://highs.dev">HiGHS</a> on a background thread, re-solve after an
         RHS edit, apply presolve-style rewrites and compare the result, and point at the rows that make a solve slow.</p>
-      <div class="badges">
-        <span><b>binary</b> lp_diff</span>
-        <span><b>built on</b> ratatui</span>
-        <span><b>formats</b> LP · MPS</span>
-      </div>
-      <div class="cta">
-        <a class="primary" href="#install">Install</a>
-        <a href="https://github.com/dandxy89/lp_parser_rs/blob/main/tui/README.md">tui README</a>
-      </div>
+      <div class="meta-inline"><span><strong>binary:</strong> lp_diff</span>
+        <span><strong>built on:</strong> ratatui</span>
+        <span><strong>formats:</strong> LP · MPS</span> <a href="https://github.com/dandxy89/lp_parser_rs/blob/main/tui/README.md">tui README ↗</a></div>
+
     </div>
+
     <video class="demo" width="1280" height="800" loop muted playsinline controls
            poster="assets/demo-poster.jpg" aria-label="Diffing an MPS file against an LP file: a coefficient-level constraint diff, raw text view, fuzzy search and a HiGHS solve of both files, then a single model with presolve rewrites and the diagnostics pane.">
       <source src="assets/demo.webm" type="video/webm">
       <source src="assets/demo.mp4" type="video/mp4">
       <img src="assets/demo.gif" width="1280" height="800" alt="Diffing an MPS file against an LP file: a coefficient-level constraint diff, raw text view, fuzzy search and a HiGHS solve of both files, then a single model with presolve rewrites and the diagnostics pane.">
     </video>
-  </div>
-</header>
+<section id="modes" tabindex="-1">
 
-<div class="subnav-bar" role="navigation" aria-label="On this page">
-  <div class="subnav">
-      <a href="#modes">Modes</a>
-      <a href="#layout">Layout</a>
-      <a href="#diffing">Diffing</a>
-      <a href="#search">Search &amp; navigation</a>
-      <a href="#solve">Solving</a>
-      <a href="#whatif">What-if</a>
-      <a href="#rewrite">Rewrites</a>
-      <a href="#diagnostics">Diagnostics</a>
-      <a href="#answers">Infeasible &amp; unbounded</a>
-      <a href="#manners">Terminal manners</a>
-      <a href="#keys">Key reference</a>
-  </div>
-</div>
-
-<section id="modes">
-  <div class="wrap">
-    <p class="sec-label">Getting oriented</p>
-    <h2>One file explores.<span class="dim"> Two files diff.</span></h2>
+    <h2>One file explores. Two files diff. <a class="anchor-link" href="#modes" aria-label="Link to this section">#</a></h2>
     <p class="lead">The file count decides the mode. Format is detected by extension, and the two files do not have to
       match: comparing an LP against an MPS is a supported case.</p>
 
@@ -153,8 +162,9 @@ lp_diff base.lp modified.lp --summary</code></pre>
       short status-bar hint instead.</p>
 
     <h3>Flags</h3>
-    <div class="tablewrap"><table>
-      <tr><th>Flag</th><th>Effect</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Flags"><table>
+<thead><tr><th scope="col">Flag</th><th scope="col">Effect</th></tr></thead>
+<tbody>
       <tr><td>--summary</td><td>Print a text report to stdout and exit without launching the TUI: change counts for a diff, or counts and the top analysis issues for one model, plus each file's diagnostics counted by severity.</td></tr>
       <tr><td>--watch</td><td>Reload automatically when an input file changes on disk.</td></tr>
       <tr><td>--abs-tol</td><td>Absolute tolerance: equal when <code>|a - b| &lt;= abs_tol</code>. An epsilon floor always applies, so ordinary float noise never registers as a change.</td></tr>
@@ -163,39 +173,38 @@ lp_diff base.lp modified.lp --summary</code></pre>
       <tr><td>--theme</td><td><code>auto</code> (detects from <code>COLORFGBG</code>, then by asking the terminal for its background colour, then applies <code>lp_diff/theme.toml</code> from the config directory), a built-in (<code>dark</code>, <code>light</code>, <code>mono</code>, <code>flat-dark</code>, <code>flat-light</code>, <code>high-contrast</code>, <code>colour-blind</code>), or the path of a theme file. Switch at run time with the palette entry <em>Cycle colour theme</em>.</td></tr>
       <tr><td>--ascii</td><td>Draw with plain ASCII instead of box-drawing, braille and arrow glyphs. On automatically under a non-UTF-8 locale.</td></tr>
       <tr><td>--reduce-motion</td><td>Replace the spinner with a static marker.</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
 
     <div class="note"><b>Why <code>--rename</code> exists.</b> Renumbering a model, for example by inserting a time period or
       reindexing a set, changes every generated name, so a small structural change becomes a diff where nothing matches.
       Collapsing the indices first leaves only the real change:
       <code>--rename '\[\d+,\d+,[^]]*\]$' '[idx]'</code>.</div>
-  </div>
 </section>
 
-<section id="layout">
-  <div class="wrap">
-    <p class="sec-label">The three panels</p>
-    <h2>Layout</h2>
+<section id="layout" tabindex="-1">
+
+    <h2>Layout <a class="anchor-link" href="#layout" aria-label="Link to this section">#</a></h2>
     <p class="lead">A section selector, a filterable name list, and a detail panel. The status bar carries total changes,
       per-section statistics, the active filter, and scroll position.</p>
 
-    <div class="tablewrap"><table>
-      <tr><th>#</th><th>Section</th><th>Contents</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Layout"><table>
+<thead><tr><th scope="col">#</th><th scope="col">Section</th><th scope="col">Contents</th></tr></thead>
+<tbody>
       <tr><td>1</td><td>Summary</td><td>Change counts, problem dimensions, and the structural analysis: variable and constraint types, coefficient scaling, detected issues.</td></tr>
       <tr><td>2</td><td>Variables</td><td>Variable type and bound changes.</td></tr>
       <tr><td>3</td><td>Constraints</td><td>Constraint changes with coefficient-level detail, side-by-side for modified rows.</td></tr>
       <tr><td>4</td><td>Objectives</td><td>Objective function changes.</td></tr>
       <tr><td>5</td><td>Numerics</td><td>Per-file numerical conditioning: coefficient scaling, magnitude ranges, and analysis issues, including issues that are new in file 2.</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>Jump directly with <kbd>1</kbd>–<kbd>5</kbd>, cycle with <kbd>[</kbd> and <kbd>]</kbd>, and press <kbd>?</kbd>
       anywhere for scrollable in-app help.</p>
-  </div>
 </section>
 
-<section id="diffing">
-  <div class="wrap">
-    <p class="sec-label">Comparing models</p>
-    <h2>Diffing down<span class="dim"> to the coefficient</span></h2>
+<section id="diffing" tabindex="-1">
+
+    <h2>Diffing down to the coefficient <a class="anchor-link" href="#diffing" aria-label="Link to this section">#</a></h2>
     <p class="lead">A modified constraint is not just "modified". The two-column view puts old and new coefficients
       beside each other, so you can see which term moved and by how much.</p>
 
@@ -205,33 +214,35 @@ lp_diff base.lp modified.lp --summary</code></pre>
       by side, which helps when the parse is not what you expected.</p>
 
     <h3>Filters and sort</h3>
-    <div class="tablewrap"><table class="keys">
-      <tr><th>Key</th><th>Action</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Filters and sort"><table class="keys">
+<thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+<tbody>
       <tr><td><kbd>a</kbd> <kbd>+</kbd> <kbd>-</kbd> <kbd>m</kbd> <kbd>=</kbd></td><td>Show all / added / removed / modified / renamed entries.</td></tr>
       <tr><td><kbd>o</kbd></td><td>Ignore coefficient <em>order</em>: hide rows whose terms were merely reordered.</td></tr>
       <tr><td><kbd>s</kbd></td><td>Cycle sort: name → |Δ| → relative Δ. The delta sorts surface the biggest movers first.</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
 
     <h3>Live tolerance</h3>
     <p><kbd>t</kbd> and <kbd>T</kbd> cycle the relative and absolute tolerances and rebuild the diff in place, so you can
       tune out numeric noise without restarting. The active values are shown on the Summary panel, so a screenshot of the
       diff records the settings that produced it.</p>
-  </div>
 </section>
 
-<section id="search">
-  <div class="wrap">
-    <p class="sec-label">Finding things</p>
-    <h2>Search<span class="dim"> and navigation</span></h2>
+<section id="search" tabindex="-1">
+
+    <h2>Search and navigation <a class="anchor-link" href="#search" aria-label="Link to this section">#</a></h2>
     <p class="lead">A Telescope-style pop-up searches every section at once, with four modes chosen by prefix.</p>
 
-    <div class="tablewrap"><table>
-      <tr><th>Prefix</th><th>Mode</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Search and navigation"><table>
+<thead><tr><th scope="col">Prefix</th><th scope="col">Mode</th></tr></thead>
+<tbody>
       <tr><td><em>(none)</em></td><td>Fuzzy match, ranked by score. The default.</td></tr>
       <tr><td>r:</td><td>Regex, case-insensitive.</td></tr>
       <tr><td>s:</td><td>Substring, case-insensitive.</td></tr>
       <tr><td>c:</td><td>Content, case-insensitive substring: matches the variables, coefficients and RHS values inside entries rather than their names.</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
 
     <p>In the pop-up, <kbd>↓</kbd>/<kbd>↑</kbd> (or <kbd>Ctrl+n</kbd>/<kbd>Ctrl+p</kbd>) move through results,
       <kbd>Tab</kbd> completes the query with the highlighted result and <kbd>Enter</kbd> jumps to it. Once a search is
@@ -241,13 +252,11 @@ lp_diff base.lp modified.lp --summary</code></pre>
     <p>Positions are recorded automatically when you change section, apply a filter, or jump to a search result.
       <kbd>Ctrl+o</kbd> goes back and <kbd>Ctrl+i</kbd> forward through up to 100 positions, as in vim.
       <kbd>Ctrl+p</kbd> opens a fuzzy command palette listing every action with its key.</p>
-  </div>
 </section>
 
-<section id="solve">
-  <div class="wrap">
-    <p class="sec-label">Running the model</p>
-    <h2>Solving<span class="dim"> in the background</span></h2>
+<section id="solve" tabindex="-1">
+
+    <h2>Solving in the background <a class="anchor-link" href="#solve" aria-label="Link to this section">#</a></h2>
     <p class="lead"><kbd>S</kbd> solves with <a href="https://highs.dev">HiGHS</a> on a background thread. The interface
       stays responsive and shows the elapsed time while a long solve runs; <kbd>Esc</kbd> interrupts it.</p>
 
@@ -288,13 +297,11 @@ time_limit = 300</code></pre>
       An option HiGHS rejects is listed there as ignored rather than failing the solve. <code>log_file</code> and
       <code>output_flag</code> are ignored from the file, because the Log tab depends on them, and so is any option
       that names a file to read or write (<code>*_file</code>, <code>write_*</code>, <code>read_*</code>).</div>
-  </div>
 </section>
 
-<section id="whatif">
-  <div class="wrap">
-    <p class="sec-label">Asking questions</p>
-    <h2>Moving a bound<span class="dim"> to see what happens</span></h2>
+<section id="whatif" tabindex="-1">
+
+    <h2>Moving a bound to see what happens <a class="anchor-link" href="#whatif" aria-label="Link to this section">#</a></h2>
     <p class="lead">Select a constraint, press <kbd>E</kbd> and type a new right-hand side. The baseline problem (file 1 in
       diff mode) is cloned in memory, the RHS is changed, and both versions are solved one after the other into the
       standard comparison view.</p>
@@ -302,20 +309,19 @@ time_limit = 300</code></pre>
       (<code>what-if: capacity rhs 200 → 260</code>).</p>
     <div class="note"><b>Why re-solve.</b> A shadow price gives the marginal value of a constraint at the current
       solution, but not how far that holds. Moving the bound and re-solving does.</div>
-  </div>
 </section>
 
-<section id="rewrite">
-  <div class="wrap">
-    <p class="sec-label">Making it smaller</p>
-    <h2>Presolve rules<span class="dim"> you can measure</span></h2>
+<section id="rewrite" tabindex="-1">
+
+    <h2>Presolve rules you can measure <a class="anchor-link" href="#rewrite" aria-label="Link to this section">#</a></h2>
     <p class="lead"><kbd>P</kbd> opens a rule picker. Each rule is a <em>solution-preserving</em> rewrite: it removes
       work from the model without changing the set of optimal solutions. <kbd>Space</kbd> toggles a rule, <kbd>a</kbd>
       toggles all, and <kbd>Enter</kbd> solves the original and the rewritten model one after the other, so the two runs
       do not compete for the machine and the timings are comparable.</p>
 
-    <div class="tablewrap"><table>
-      <tr><th>Rule</th><th>What it does</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Presolve rules you can measure"><table>
+<thead><tr><th scope="col">Rule</th><th scope="col">What it does</th></tr></thead>
+<tbody>
       <tr><td>Fixed column → rhs</td><td>A fixed variable's term is a constant, so it moves to the right-hand side and the non-zero disappears. This is what thins the densest rows: the other rules fix columns but leave their terms in the matrix, and every new fix feeds back through here on the next pass.</td></tr>
       <tr><td>Singleton → bound</td><td>A row with one term is a bound in disguise: <code>3x &lt;= 12</code> becomes <code>x &lt;= 4</code>, and the row goes.</td></tr>
       <tr><td>Bound propagation</td><td>Derives implied bounds from each row's minimum and maximum activity, tightening the box every other rule reasons about.</td></tr>
@@ -326,7 +332,8 @@ time_limit = 300</code></pre>
       <tr><td>Column scaling</td><td>Rescales a continuous variable's units by a power of two, again so its largest coefficient sits near 1. Restricted to continuous columns: integrality, binariness, the semi-continuous rule and SOS weights are all statements about a variable's own units.</td></tr>
       <tr><td>Split dense rows (what-if)</td><td>Breaks an <code>n</code>-term row into <code>ceil(sqrt(n))</code> partial sums plus one aggregate row, capping the worst row density at about <code>sqrt(n)</code>. The one rule that grows the model, and off by default (see below).</td></tr>
       <tr><td>Relax integrality (what-if)</td><td>Turns every integer and binary column continuous, so the rewritten side is the LP relaxation. Off by default, and a no-op on a model that was already an LP.</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
 
     <p>The last two are <strong>what-ifs</strong>. Every other rule preserves the set of optimal solutions; these two
       break that on purpose, which is why both start unticked. The comparison is their whole output. How much a
@@ -390,13 +397,11 @@ time_limit = 300</code></pre>
       sides is what makes the comparison trustworthy: every variable still appears in both results, so a difference in
       the diff is a real difference and not an artefact of the rewrite. The objective values must agree, and that agreement
       is the check that the rewrite was sound. The solve times say whether it was worth it.</div>
-  </div>
 </section>
 
-<section id="diagnostics">
-  <div class="wrap">
-    <p class="sec-label">Why is it slow</p>
-    <h2>Which row<span class="dim"> is actually the problem</span></h2>
+<section id="diagnostics" tabindex="-1">
+
+    <h2>Which row is actually the problem <a class="anchor-link" href="#diagnostics" aria-label="Link to this section">#</a></h2>
     <p class="lead">A solver log saying "200,000 iterations" and a numerics panel saying "coefficients span 1e-4 to 1e6"
       are both true, and neither tells you which constraint to fix. <kbd>D</kbd> puts the two together.</p>
 
@@ -448,13 +453,11 @@ time_limit = 300</code></pre>
       basis inspection, because HiGHS does not expose the basis through this binding. A binding row with a zero dual is strong
       evidence of a degenerate vertex, not proof, and the pane says so on screen. The solver telemetry is parsed from the
       log, which is not an API: every field is optional, so a format change leaves a gap in the pane.</div>
-  </div>
 </section>
 
-<section id="answers">
-  <div class="wrap">
-    <p class="sec-label">When it does not solve</p>
-    <h2>Five questions<span class="dim"> the status line cannot answer</span></h2>
+<section id="answers" tabindex="-1">
+
+    <h2>Five questions the status line cannot answer <a class="anchor-link" href="#answers" aria-label="Link to this section">#</a></h2>
     <p class="lead">A solve that comes back <em>Infeasible</em> or <em>Unbounded</em> says the model is wrong but not
       where. These panes ask HiGHS for more than the status.</p>
 
@@ -558,13 +561,11 @@ time_limit = 300</code></pre>
     <div class="note"><b>A ray, an IIS and ranging are all LP concepts</b>, resting on a basis a MIP does not have. Each
       pane relaxes integrality first and reports how many columns it relaxed, so a MIP still gets an answer and you know
       which model the answer is about.</div>
-  </div>
 </section>
 
-<section id="manners">
-  <div class="wrap">
-    <p class="sec-label">Living in a terminal</p>
-    <h2>Terminal<span class="dim"> manners</span></h2>
+<section id="manners" tabindex="-1">
+
+    <h2>Terminal manners <a class="anchor-link" href="#manners" aria-label="Link to this section">#</a></h2>
     <ul class="constraints">
       <li><span class="cname">Theme</span><span class="cbody">Detects light or dark from <code>COLORFGBG</code>, or else by asking the terminal for its background colour (OSC 11, with a 100&nbsp;ms limit); force it with <code>--theme</code>. <a href="https://no-color.org"><code>NO_COLOR</code></a> forces monochrome, unless you passed <code>--theme</code> explicitly, which wins.</span></li>
       <li><span class="cname">Watch</span><span class="cbody"><code>--watch</code> reloads when a file changes on disk and rebuilds the diff in place, keeping your position. Stale solve results are discarded; the model has moved under them.</span></li>
@@ -573,18 +574,17 @@ time_limit = 300</code></pre>
       <li><span class="cname">Mouse</span><span class="cbody">Scroll wheel navigates lists, clicking selects, and the keyboard still does everything.</span></li>
       <li><span class="cname">Clipboard</span><span class="cbody"><kbd>yy</kbd> yanks an entry name, <kbd>yo</kbd>/<kbd>yn</kbd> either file's version, <kbd>Y</kbd> the whole detail panel. Over SSH or inside tmux the yank goes through the terminal as OSC 52, so it lands on your local clipboard (tmux needs <code>set -g set-clipboard on</code>).</span></li>
     </ul>
-  </div>
 </section>
 
-<section id="keys">
-  <div class="wrap">
-    <p class="sec-label">The whole keyboard</p>
-    <h2>Key<span class="dim"> reference</span></h2>
+<section id="keys" tabindex="-1">
+
+    <h2>Key reference <a class="anchor-link" href="#keys" aria-label="Link to this section">#</a></h2>
     <p class="lead">The in-app help (<kbd>?</kbd>) matches the mode you are in. This is a summary.</p>
 
     <h3>Navigation</h3>
-    <div class="tablewrap"><table class="keys">
-      <tr><th>Key</th><th>Action</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Navigation"><table class="keys">
+<thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+<tbody>
       <tr><td><kbd>j</kbd> <kbd>k</kbd> / <kbd>↓</kbd> <kbd>↑</kbd></td><td>Move down / up</td></tr>
       <tr><td><kbd>g</kbd> <kbd>G</kbd> / <kbd>Home</kbd> <kbd>End</kbd></td><td>Top / bottom</td></tr>
       <tr><td><kbd>Ctrl+d</kbd> <kbd>Ctrl+u</kbd></td><td>Half page down / up</td></tr>
@@ -596,11 +596,13 @@ time_limit = 300</code></pre>
       <tr><td><kbd>1</kbd>–<kbd>5</kbd>, <kbd>[</kbd> <kbd>]</kbd></td><td>Jump to section / cycle sections</td></tr>
       <tr><td><kbd>&lt;</kbd> <kbd>&gt;</kbd></td><td>Narrow / widen the sidebar (it grows to fit long names on its own)</td></tr>
       <tr><td><kbd>M</kbd></td><td>Mouse capture on / off; off hands the mouse to the terminal to select text (or hold <kbd>Shift</kbd> while dragging)</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
 
     <h3>Analysis</h3>
-    <div class="tablewrap"><table class="keys">
-      <tr><th>Key</th><th>Action</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Analysis"><table class="keys">
+<thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+<tbody>
       <tr><td><kbd>S</kbd></td><td>Solve with HiGHS (picker in diff mode)</td></tr>
       <tr><td><kbd>E</kbd></td><td>What-if: edit the selected constraint's RHS and re-solve</td></tr>
       <tr><td><kbd>P</kbd></td><td>Rewrite: pick presolve rules, then compare original vs rewritten</td></tr>
@@ -611,11 +613,13 @@ time_limit = 300</code></pre>
       <tr><td><kbd>I</kbd></td><td>Infeasible: the minimal conflicting set of constraints and bounds (IIS)</td></tr>
       <tr><td><kbd>R</kbd></td><td>Ranging: how far each objective coefficient and row activity can move before the optimal basis changes</td></tr>
       <tr><td><kbd>e</kbd></td><td>Diagnose infeasibility (in the solve overlay): the cheapest set to relax</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
 
     <h3>Diff, search and export</h3>
-    <div class="tablewrap"><table class="keys">
-      <tr><th>Key</th><th>Action</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Diff, search and export"><table class="keys">
+<thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+<tbody>
       <tr><td><kbd>a</kbd> <kbd>+</kbd> <kbd>-</kbd> <kbd>m</kbd> <kbd>=</kbd></td><td>Filter: all / added / removed / modified / renamed</td></tr>
       <tr><td><kbd>o</kbd> <kbd>s</kbd> <kbd>t</kbd> <kbd>T</kbd></td><td>Ignore order · cycle sort · cycle relative / absolute tolerance</td></tr>
       <tr><td><kbd>r</kbd></td><td>Toggle raw side-by-side text view</td></tr>
@@ -624,14 +628,13 @@ time_limit = 300</code></pre>
       <tr><td><kbd>yy</kbd> <kbd>yo</kbd> <kbd>yn</kbd> <kbd>Y</kbd></td><td>Yank name · old side · new side · detail panel</td></tr>
       <tr><td><kbd>w</kbd></td><td>Export CSV: the diff report in diff mode, the model's objectives, constraints and variables in inspect mode</td></tr>
       <tr><td><kbd>?</kbd> · <kbd>q</kbd> · <kbd>Ctrl+C</kbd></td><td>Help · quit · force quit</td></tr>
-    </table></div>
-  </div>
+    </tbody>
+</table></div>
 </section>
 
-<section id="install">
-  <div class="wrap">
-    <p class="sec-label">Getting it</p>
-    <h2>Install</h2>
+<section id="install" tabindex="-1">
+
+    <h2>Install <a class="anchor-link" href="#install" aria-label="Link to this section">#</a></h2>
 <pre><code><span class="c"># from a clone of the repository</span>
 cargo install --locked --path tui
 
@@ -640,66 +643,39 @@ cargo run -p lp_parser_tui -- base.lp modified.mps</code></pre>
     <p style="margin-top:1.4rem;">Requires a terminal with colour support. The complete key-binding reference lives in
       the <a href="https://github.com/dandxy89/lp_parser_rs/blob/main/tui/README.md">tui README</a>, and in the app under
       <kbd>?</kbd>.</p>
-  </div>
 </section>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#modes">One file explores. Two files diff.</a></li>
+        <li><a href="#layout">Layout</a></li>
+        <li><a href="#diffing">Diffing down to the coefficient</a></li>
+        <li><a href="#search">Search and navigation</a></li>
+        <li><a href="#solve">Solving in the background</a></li>
+        <li><a href="#whatif">Moving a bound to see what happens</a></li>
+        <li><a href="#rewrite">Presolve rules you can measure</a></li>
+        <li><a href="#diagnostics">Which row is actually the problem</a></li>
+        <li><a href="#answers">Five questions the status line cannot answer</a></li>
+        <li><a href="#manners">Terminal manners</a></li>
+        <li><a href="#keys">Key reference</a></li>
+        <li><a href="#install">Install</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="index.html">overview</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  // play the demo only for readers who have not asked for reduced motion,
-  // and only once it scrolls into view; otherwise the poster and controls remain
-  (function () {
-    var video = document.querySelector("video.demo");
-    if (!video || !window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
-    // a rejected play() (e.g. a browser autoplay policy) just leaves the poster up
-    var play = function () { video.play().catch(function () {}); };
-    if (!("IntersectionObserver" in window)) { play(); return; }
-    var io = new IntersectionObserver(function (entries) {
-      if (entries[0].isIntersecting) { play(); io.disconnect(); }
-    });
-    io.observe(video);
-  })();
-</script>
-
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="assets/site.js"></script>
+<script src="assets/site.js" defer></script>
 </body>
 </html>

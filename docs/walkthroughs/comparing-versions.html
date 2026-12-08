@@ -25,7 +25,7 @@
       "description": "Use lp_diff --summary diagnostics counts and lp_parser diff to see whether a model change made the formulation looser, with a CI regression-check script.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "Model diff"}, {"@type": "Thing", "name": "Mixed-integer programming"}, {"@type": "Thing", "name": "Continuous integration"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,70 +42,97 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
-  </div>
-</nav>
-
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 5 *\</p>
-      <h1>Comparing versions,<span class="line2">and failing a build on a looser model.</span></h1>
-      <p class="sub">Two versions of a unit-commitment model, a diff that shows a new warning, and a small script that fails a pipeline when a change adds loose big-M rows or any new warning.</p>
-    </div>
-    <pre tabindex="0" aria-label="The comparison"><code>lp_diff --summary uc_tight.lp uc_regressed.lp
-lp_parser diff uc_tight.lp uc_regressed.lp
-./regression-check.sh uc_tight.lp uc_regressed.lp   # exit 1: looser</code></pre>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
 </header>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">The question</p>
-    <h2>Did this change make the model looser?</h2>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html" aria-current="page">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">5. Comparing versions</li></ol></nav>
+        <a class="fixture-pill" href="models/uc_tight.lp" download>↓ uc_tight.lp</a>
+      </div>
+      <h1 id="main-title" tabindex="-1">Comparing versions, and failing a build on a looser model.</h1>
+      <p class="lead">Two versions of a unit-commitment model, a diff that shows a new warning, and a small script that fails a pipeline when a change adds loose big-M rows or any new warning.</p>
+
+    <pre tabindex="0" aria-label="The comparison"><code>lp_diff --summary uc_tight.lp uc_regressed.lp
+lp_parser diff uc_tight.lp uc_regressed.lp
+./regression-check.sh uc_tight.lp uc_regressed.lp   # exit 1: looser</code></pre>
+    </div>
+
+<section id="did-this-change-make-the-model-looser" tabindex="-1">
+
+    <h2>Did this change make the model looser? <a class="anchor-link" href="#did-this-change-make-the-model-looser" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">A coefficient diff of a model with ten thousand rows tells a reviewer what moved, not whether the
       formulation got weaker. Two cheap checks answer that: the diagnostics counts that <code>lp_diff --summary</code>
       prints beside the diff, and a per-code comparison you can fail a build on. The example is
       <a href="models/uc_tight.lp" download>uc_tight.lp</a> (the good version) against <a href="models/uc_regressed.lp" download>uc_regressed.lp</a>, in which a
       colleague loosened <code>cap_2</code> to M = 1200 and added a ramp row whose variable has no bound.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">One command</p>
-    <h2>The summary, with diagnostics counts</h2>
+<section id="the-summary-with-diagnostics-counts" tabindex="-1">
+
+    <h2>The summary, with diagnostics counts <a class="anchor-link" href="#the-summary-with-diagnostics-counts" aria-label="Link to this section">#</a></h2>
 
 <pre class="tty" tabindex="0" aria-label="lp_diff --summary comparing uc_tight.lp and uc_regressed.lp"><code><span class="dim">$ lp_diff --summary uc_tight.lp uc_regressed.lp 2&gt;/dev/null</span>
 LP Diff: uc_tight.lp vs uc_regressed.lp
@@ -143,13 +170,10 @@ Diagnostics:
       <kbd>O</kbd> probes either file at the root.</p>
     <p>The counts are by severity, so they can hide a swap: one new <code>big-m-loose</code> (information) beside one
       removed would net to zero. Read the next section for the per-code check.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">What changed, exactly</p>
-    <h2>The coefficient diff</h2>
+<section id="the-coefficient-diff" tabindex="-1">
+
+    <h2>The coefficient diff <a class="anchor-link" href="#the-coefficient-diff" aria-label="Link to this section">#</a></h2>
 
     <p>When the summary says something changed, <code>lp_parser diff</code> says what. It exits 1 when the models differ,
       which is its documented behaviour and not an error:</p>
@@ -171,13 +195,10 @@ Objectives added (0):</code></pre>
       <code>--rename</code>, <code>--abs-tol</code> and <code>--rel-tol</code> (or their
       <a href="sharing-settings.html">shared settings</a>) when generated names or float noise would otherwise show as
       changes.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">In CI</p>
-    <h2>A regression check by finding code</h2>
+<section id="a-regression-check-by-finding-code" tabindex="-1">
+
+    <h2>A regression check by finding code <a class="anchor-link" href="#a-regression-check-by-finding-code" aria-label="Link to this section">#</a></h2>
 
     <p class="lead"><a href="regression-check.sh" download>regression-check.sh</a> compares two files code by code and
       fails when the new one has more findings of any performance code, or any new warning or error. It needs
@@ -212,13 +233,10 @@ regression: uc_regressed.lp is looser than uc_tight.lp</code></pre>
 exit 0</code></pre>
 <pre class="tty" tabindex="0" aria-label="gate applied to uc_tight.lp and uc_regressed.lp"><code><span class="dim">$ gate uc_tight.lp uc_regressed.lp; echo "exit $?"</span>
 exit 1</code></pre>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Limits</p>
-    <h2>What this does not catch</h2>
+<section id="what-this-does-not-catch" tabindex="-1">
+
+    <h2>What this does not catch <a class="anchor-link" href="#what-this-does-not-catch" aria-label="Link to this section">#</a></h2>
 
     <ul>
       <li><strong>Counts, not size.</strong> A row already reported as loose at M = 2000 that becomes M = 20,000 is still
@@ -232,59 +250,39 @@ exit 1</code></pre>
         read the severity counts as differences, not as zero.</li>
     </ul>
     <p style="margin-top:1.4rem;">Next: <a href="agents-and-ci.html">agents and CI</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../tui.html#diffing">lp_diff diff view</a> and the <a href="../index.html#cli">lp_parser diff command</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="root-probe.html">← The root probe</a><a href="index.html">All walkthroughs</a><a href="agents-and-ci.html">Agents and CI →</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="root-probe.html"><span class="pager-dir">← Previous</span><span class="pager-title">4. The HiGHS root probe</span></a>
+      <a class="next" href="agents-and-ci.html"><span class="pager-dir">Next →</span><span class="pager-title">6. Agents and CI</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#did-this-change-make-the-model-looser">Did this change make the model looser?</a></li>
+        <li><a href="#the-summary-with-diagnostics-counts">The summary, with diagnostics counts</a></li>
+        <li><a href="#the-coefficient-diff">The coefficient diff</a></li>
+        <li><a href="#a-regression-check-by-finding-code">A regression check by finding code</a></li>
+        <li><a href="#what-this-does-not-catch">What this does not catch</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

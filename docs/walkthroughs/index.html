@@ -25,7 +25,7 @@
       "description": "Reproducible walkthroughs for slow mixed-integer LP models: big-M findings, tightening, the HiGHS root probe, version diffs, CI checks and shared settings.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "Mixed-integer programming"}, {"@type": "Thing", "name": "Big-M constraints"}],
       "hasPart": [{"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html#article"}, {"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/tightening-big-m.html#article"}, {"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html#article"}, {"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html#article"}, {"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/comparing-versions.html#article"}, {"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html#article"}, {"@id": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html#article"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
@@ -42,59 +42,89 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="page">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="page">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
-</nav>
+</header>
 
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="../index.html">← back to overview</a>
-      <p class="eyebrow">\* worked examples *\</p>
-      <h1>Walkthroughs:<span class="line2">slow MIPs, one step at a time.</span></h1>
-      <p class="sub">Eight worked examples for a unit-commitment style model whose solve takes too long. Each one uses small fixtures you can download and the real output of the tools in this repository, and says plainly what the tool cannot tell you.</p>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
     </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html" aria-current="page">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li aria-current="page">Walkthroughs</li></ol></nav>
+        <a class="fixture-pill" href="models/uc_loose.lp" download>↓ uc_loose.lp</a>
+      </div>
+      <h1 id="main-title" tabindex="-1">Walkthroughs: slow MIPs, one step at a time.</h1>
+      <p class="lead">Eight worked examples for a unit-commitment style model whose solve takes too long. Each one uses small fixtures you can download and the real output of the tools in this repository, and says plainly what the tool cannot tell you.</p>
+
     <pre tabindex="0" aria-label="The first two commands to run on a slow MIP"><code># 1. what is loose in the formulation (no solver)
 lp_parser diagnostics model.lp --category performance
 
 # 2. what the solver sees at the root (bounded)
 lp-highs probe model.lp --time-limit 120</code></pre>
-  </div>
-</header>
+    </div>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Start here</p>
-    <h2>Where to start with a MIP that takes an hour</h2>
+<section id="where-to-start-with-a-mip-that-takes-an-hour" tabindex="-1">
+
+    <h2>Where to start with a MIP that takes an hour <a class="anchor-link" href="#where-to-start-with-a-mip-that-takes-an-hour" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">You support a large power model, unit-commitment style, with thousands of binaries and integers, and
       its LP file takes over an hour to solve. You want to know where to begin. The seven walkthroughs are worked examples on
@@ -123,15 +153,14 @@ lp-highs probe model.lp --time-limit 120</code></pre>
       model HiGHS's presolve and cuts often repair a loose formulation on their own, and several examples below show
       exactly that. The fixtures are tiny so that every number can be reproduced in milliseconds; a model that takes an
       hour is a different size of problem, and these tools tell you where to look first, not what to fix.</div>
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Which tool answers which question</p>
-    <h2>Questions and answers</h2>
+<section id="questions-and-answers" tabindex="-1">
 
-    <div class="tablewrap"><table>
-      <tr><th>Question</th><th>Tool</th><th>Page</th></tr>
+    <h2>Questions and answers <a class="anchor-link" href="#questions-and-answers" aria-label="Link to this section">#</a></h2>
+
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Questions and answers"><table>
+<thead><tr><th scope="col">Question</th><th scope="col">Tool</th><th scope="col">Page</th></tr></thead>
+<tbody>
       <tr><td>What in the formulation is loose or pointless?</td><td><code>lp_parser diagnostics</code>; in an editor, the language server's diagnostics</td><td><a href="reading-the-findings.html">Reading the findings</a></td></tr>
       <tr><td>What number should this big-M be?</td><td>the finding's <code>suggestion</code>; the quick fix <em>Tighten M</em></td><td><a href="tightening-big-m.html">Tightening a loose big-M</a></td></tr>
       <tr><td>Which bound is missing so that M cannot be checked?</td><td><code>big-m-unbounded</code> names the variable</td><td><a href="unbounded-big-m.html">Unbounded big-M</a></td></tr>
@@ -140,20 +169,19 @@ lp-highs probe model.lp --time-limit 120</code></pre>
       <tr><td>How do I run all of it from a script or a pipeline?</td><td><code>--format json</code>, exit codes, <code>jq</code></td><td><a href="agents-and-ci.html">Agents and CI</a></td></tr>
       <tr><td>How do we agree thresholds and solver limits?</td><td><code>.lp.toml</code>, <code>lp_parser config</code></td><td><a href="sharing-settings.html">Sharing settings</a></td></tr>
       <tr><td>Why is it infeasible or unbounded?</td><td><code>lp-highs diagnose</code>, <code>iis</code>, <code>ray</code></td><td><a href="agents-and-ci.html#infeasible">Agents and CI</a></td></tr>
-    </table></div>
-    
-  </div>
+    </tbody>
+</table></div>
 </section>
-<section id="fixtures">
-  <div class="wrap">
-    <p class="sec-label">Reproduce it</p>
-    <h2>Fixtures and the check script</h2>
+<section id="fixtures" tabindex="-1">
+
+    <h2>Fixtures and the check script <a class="anchor-link" href="#fixtures" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Every command on these pages was run against the fixtures below and its output pasted in, trimmed only
       where a page says so (a <code>grep</code> or <code>cut</code> in the command line is the trim). Downloaded files
       keep the names the pages use, so the commands work as written.</p>
-    <div class="tablewrap"><table>
-      <tr><th>File</th><th>What it is</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Fixtures and the check script"><table>
+<thead><tr><th scope="col">File</th><th scope="col">What it is</th></tr></thead>
+<tbody>
       <tr><td><a href="models/uc_loose.lp" download>uc_loose.lp</a></td><td>Four units, one period, every capacity link written with M = 2000</td></tr>
       <tr><td><a href="models/uc_tight.lp" download>uc_tight.lp</a></td><td>The same model with each M set to the unit's capacity</td></tr>
       <tr><td><a href="models/uc_flipped.lp" download>uc_flipped.lp</a></td><td>Capacity links written with an <em>off</em> switch (no suggestion is offered)</td></tr>
@@ -173,7 +201,8 @@ lp-highs probe model.lp --time-limit 120</code></pre>
       <tr><td><a href="models/gen_weak.py" download>gen_weak.py</a></td><td>Regenerates the three <code>uc_weak*.lp</code> files</td></tr>
       <tr><td><a href="regression-check.sh" download>regression-check.sh</a></td><td>Fails when a new version has more findings of any performance code or a new warning</td></tr>
       <tr><td><a href="apply-suggestions.sh" download>apply-suggestions.sh</a></td><td>Applies every <code>big-m-loose</code> suggestion to a copy of a model</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>To keep the pages honest, <code>docs/walkthroughs/check.sh</code> in the repository runs every documented command
       against these files and fails when an exit code changes or a documented line disappears from the output. Run it
       from a checkout after building the three binaries:</p>
@@ -183,58 +212,33 @@ LP_BIN_DIR=target/release docs/walkthroughs/check.sh</code></pre>
       0.1.0 with HiGHS 1.15.0. Install the tools with <code>cargo install --locked lp_parser_rs --features
       cli,csv,diff,serde,lp-solvers</code> and <code>cargo install --locked lp-highs</code>; the terminal UI is
       <code>lp_diff</code> (<a href="../tui.html">TUI page</a>).</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="index.html">All walkthroughs</a><a href="reading-the-findings.html">Reading the findings →</a></p>
-  </div>
-</section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="next" href="reading-the-findings.html"><span class="pager-dir">Next →</span><span class="pager-title">1. Reading the findings</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#where-to-start-with-a-mip-that-takes-an-hour">Where to start with a MIP that takes an hour</a></li>
+        <li><a href="#questions-and-answers">Questions and answers</a></li>
+        <li><a href="#fixtures">Fixtures and the check script</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

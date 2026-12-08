@@ -25,7 +25,7 @@
       "description": "Find the missing bound behind a big-m-unbounded warning, and see how M times the integrality tolerance lets an unpaid 0.5 MW through, with real output.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/unbounded-big-m.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "Big-M constraints"}, {"@type": "Thing", "name": "Integrality tolerance"}, {"@type": "Thing", "name": "Mixed-integer programming"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,57 +42,87 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
-  </div>
-</nav>
-
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 3 *\</p>
-      <h1>An unbounded big-M,<span class="line2">and the integrality leak.</span></h1>
-      <p class="sub">Two warnings that matter more than a loose M. One says M cannot be checked at all; the other shows a solver starting a unit for half a megawatt without paying its start-up charge.</p>
-    </div>
-    <pre tabindex="0" aria-label="The two warnings"><code>lp_parser diagnostics uc_unbounded.lp --code big-m-unbounded
-lp_parser diagnostics uc_leak.lp --code big-m-integrality-leak
-lp-highs solve uc_leak.lp --presolve off</code></pre>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
 </header>
 
-<main>
-<section id="unbounded">
-  <div class="wrap">
-    <p class="sec-label">The missing bound</p>
-    <h2>big-m-unbounded: M that cannot be checked</h2>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html" aria-current="page">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">3. Unbounded big-M &amp; leaks</li></ol></nav>
+        <a class="fixture-pill" href="models/uc_unbounded.lp" download>↓ uc_unbounded.lp</a>
+      </div>
+      <h1 id="main-title" tabindex="-1">An unbounded big-M, and the integrality leak.</h1>
+      <p class="lead">Two warnings that matter more than a loose M. One says M cannot be checked at all; the other shows a solver starting a unit for half a megawatt without paying its start-up charge.</p>
+
+    <pre tabindex="0" aria-label="The two warnings"><code>lp_parser diagnostics uc_unbounded.lp --code big-m-unbounded
+lp_parser diagnostics uc_leak.lp --code big-m-integrality-leak
+lp-highs solve uc_leak.lp --presolve off</code></pre>
+    </div>
+
+<section id="unbounded" tabindex="-1">
+
+    <h2>big-m-unbounded: M that cannot be checked <a class="anchor-link" href="#unbounded" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">A big-M row is only valid if M is at least as large as the rest of the row can ever be. When a
       continuous variable in the row has no finite upper bound, the tool cannot check M at all. In
@@ -149,13 +179,10 @@ MIP structure: 3 binary and 0 general integer variables
     <p>From here it is the <a href="tightening-big-m.html">tightening loop</a>. The 300 is the declared bound
       speaking: it is only right if 300 MW really is the most that ramp can be, which is for the plant engineer to
       confirm, not the tool.</p>
-    
-  </div>
 </section>
-<section id="leak">
-  <div class="wrap">
-    <p class="sec-label">The leak</p>
-    <h2>big-m-integrality-leak: M times the tolerance</h2>
+<section id="leak" tabindex="-1">
+
+    <h2>big-m-integrality-leak: M times the tolerance <a class="anchor-link" href="#leak" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">A solver accepts a binary as integral when it is within its integrality tolerance of 0 or 1
       (<code>1e-6</code> by default). In a row with an enormous M that tolerance is not negligible: a switch that is
@@ -239,59 +266,36 @@ MIP structure: 1 binary and 0 general integer variables
   other: 1</code></pre>
     <p>Set the tolerance to what the solver actually uses, and shrink M, or rescale the variable so M is small, instead.
       Next: <a href="root-probe.html">the root probe</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#cli-diagnostics">lp_parser diagnostics thresholds, including --integrality-tolerance</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="tightening-big-m.html">← Tightening a loose big-M</a><a href="index.html">All walkthroughs</a><a href="root-probe.html">The root probe →</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="tightening-big-m.html"><span class="pager-dir">← Previous</span><span class="pager-title">2. Tightening a loose big-M</span></a>
+      <a class="next" href="root-probe.html"><span class="pager-dir">Next →</span><span class="pager-title">4. The HiGHS root probe</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#unbounded">big-m-unbounded: M that cannot be checked</a></li>
+        <li><a href="#leak">big-m-integrality-leak: M times the tolerance</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

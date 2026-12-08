@@ -25,7 +25,7 @@
       "description": "What the MIP census and each static finding mean (big-m-loose, big-m-unbounded, integrality leak, weak links, propagation), and what they cannot prove.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/reading-the-findings.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "Mixed-integer programming"}, {"@type": "Thing", "name": "Big-M constraints"}, {"@type": "Thing", "name": "Static model diagnostics"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,58 +42,88 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
-</nav>
+</header>
 
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 1 *\</p>
-      <h1>Reading the findings,<span class="line2">census and every code.</span></h1>
-      <p class="sub">A thirty-line unit-commitment model with one of each finding, the real output, and for every code what it means mathematically and what to do about it. Static findings say what is loose, not what costs the time.</p>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
     </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html" aria-current="page">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">1. Reading the findings</li></ol></nav>
+        <a class="fixture-pill" href="models/uc_census.lp" download>↓ uc_census.lp</a>
+      </div>
+      <h1 id="main-title" tabindex="-1">Reading the findings, census and every code.</h1>
+      <p class="lead">A thirty-line unit-commitment model with one of each finding, the real output, and for every code what it means mathematically and what to do about it. Static findings say what is loose, not what costs the time.</p>
+
     <pre tabindex="0" aria-label="The command behind this page"><code>lp_parser diagnostics uc_census.lp --category performance
 
 # machine-readable, one code only
 lp_parser diagnostics uc_census.lp --format json --code big-m-loose</code></pre>
-  </div>
-</header>
+    </div>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Run it</p>
-    <h2>The census and the findings in one run</h2>
+<section id="the-census-and-the-findings-in-one-run" tabindex="-1">
+
+    <h2>The census and the findings in one run <a class="anchor-link" href="#the-census-and-the-findings-in-one-run" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">One command lists every MIP finding and ends with a census of the model. The fixture
       <a href="models/uc_census.lp" download>uc_census.lp</a> is thirty lines and contains one of each finding, so you can see them side by side.
@@ -165,36 +195,32 @@ MIP structure: 9 binary and 1 general integer variables
     <p>Without <code>--category performance</code> the run also lists structural and numerical notes about the same file
       (a singleton row, a badly scaled coefficient). Those are covered in the
       <a href="../index.html#cli">CLI reference</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">The census</p>
-    <h2>What the summary line is telling you</h2>
+<section id="what-the-summary-line-is-telling-you" tabindex="-1">
+
+    <h2>What the summary line is telling you <a class="anchor-link" href="#what-the-summary-line-is-telling-you" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The last two lines are the <code>mip-structure-summary</code> finding and the census. The census counts
       binary and general-integer variables and sorts every ordinary row into one class.</p>
-    <div class="tablewrap"><table>
-      <tr><th>Row class</th><th>Shape</th><th>Why it matters</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="What the summary line is telling you"><table>
+<thead><tr><th scope="col">Row class</th><th scope="col">Shape</th><th scope="col">Why it matters</th></tr></thead>
+<tbody>
       <tr><td>set packing / partitioning / covering</td><td>sum of binaries &lt;= 1, = 1, &gt;= 1</td><td>Tighten well; solvers have specialised cuts for them</td></tr>
       <tr><td>variable upper bound</td><td>two terms, <code>p - M u &lt;= 0</code>: one continuous variable and one binary</td><td>The link between a switch and its output; still checked for a loose M</td></tr>
       <tr><td>big-M</td><td>one binary and continuous terms, with the binary's coefficient at least twice the largest of the rest</td><td>Where formulations usually have room to improve</td></tr>
       <tr><td>knapsack, precedence</td><td>positive coefficients over integer variables against a positive right-hand side; <code>x - y &lt;= b</code> between two non-binary variables</td><td>Same: room to improve</td></tr>
       <tr><td>other</td><td>everything else</td><td>Balance equations, demand rows and so on; no information</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>In the output above, <code>cap_1</code> to <code>cap_3</code> and <code>pilot_link</code> count as
       <em>variable upper bound</em> rows (one continuous variable each), <code>plant</code> and <code>swing</code> as
       <em>big-M</em>, and the remaining nine as <em>other</em>. Read the census as a question, not a diagnosis: a model
       whose rows are nearly all <em>other</em> has little for these checks to say, and one with thousands of
       <em>big-M</em> rows is where to start.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Every code</p>
-    <h2>What each finding means and what to do</h2>
+<section id="what-each-finding-means-and-what-to-do" tabindex="-1">
+
+    <h2>What each finding means and what to do <a class="anchor-link" href="#what-each-finding-means-and-what-to-do" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Severity and certainty are part of the output: <em>proven</em> means it follows from the file as
       written, <em>heuristic</em> means a smell that may be intended. Heuristic findings can be switched off with
@@ -220,13 +246,10 @@ MIP structure: 9 binary and 1 general integer variables
     <h3 id="wide-integer-domain"><code>wide-integer-domain</code> <span class="dim" style="font-size:0.8em;">(info, heuristic)</span></h3>
     <p>A general integer whose range is wider than 10,000 or unbounded (<code>batch</code> here, which has no upper bound). Branching on a wide integer is slow, and an unbounded one can overflow.</p>
     <p><strong>What to do.</strong> Bound it from the model, or declare it continuous if it need not be integral.</p>
-
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">What they do not say</p>
-    <h2>Limits</h2>
+<section id="limits" tabindex="-1">
+
+    <h2>Limits <a class="anchor-link" href="#limits" aria-label="Link to this section">#</a></h2>
 
     <ul>
       <li><strong>Loose is not slow.</strong> Every one of these is a candidate. Whether it is why your solve takes an
@@ -242,59 +265,38 @@ MIP structure: 9 binary and 1 general integer variables
         is kept.</li>
     </ul>
     <p style="margin-top:1.4rem;">Next: <a href="tightening-big-m.html">tightening a loose big-M</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#cli-diagnostics">lp_parser diagnostics flags and filters</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="index.html">← Walkthroughs</a><a href="index.html">All walkthroughs</a><a href="tightening-big-m.html">Tightening a loose big-M →</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="index.html"><span class="pager-dir">← Previous</span><span class="pager-title">Walkthroughs hub</span></a>
+      <a class="next" href="tightening-big-m.html"><span class="pager-dir">Next →</span><span class="pager-title">2. Tightening a loose big-M</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#the-census-and-the-findings-in-one-run">The census and the findings in one run</a></li>
+        <li><a href="#what-the-summary-line-is-telling-you">What the summary line is telling you</a></li>
+        <li><a href="#what-each-finding-means-and-what-to-do">What each finding means and what to do</a></li>
+        <li><a href="#limits">Limits</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

@@ -25,7 +25,7 @@
       "description": "Drive lp_parser diagnostics, lp_diff --summary and lp-highs probe, solve and diagnose from scripts and CI: JSON fields, exit codes, jq and a full check.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/agents-and-ci.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "Continuous integration"}, {"@type": "Thing", "name": "JSON output"}, {"@type": "Thing", "name": "Mixed-integer programming"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,79 +42,108 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
-  </div>
-</nav>
-
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 6 *\</p>
-      <h1>Agents and CI:<span class="line2">JSON, exit codes and jq.</span></h1>
-      <p class="sub">The file-based commands, what they print as JSON, when they exit non-zero, and a short pipeline that fails on errors, new looseness and a weak root.</p>
-    </div>
-    <pre tabindex="0" aria-label="A few filters"><code>lp_parser diagnostics model.lp --format json | jq '.summary'
-lp_parser diagnostics model.lp --format json --code big-m-loose | jq '.diagnostics[].suggestion'
-lp-highs probe model.lp --format json | jq '.verdicts'</code></pre>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
 </header>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">The rules</p>
-    <h2>Scripts use files and flags, never protocol JSON</h2>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html" aria-current="page">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">6. Agents and CI</li></ol></nav>
+        
+      </div>
+      <h1 id="main-title" tabindex="-1">Agents and CI: JSON, exit codes and jq.</h1>
+      <p class="lead">The file-based commands, what they print as JSON, when they exit non-zero, and a short pipeline that fails on errors, new looseness and a weak root.</p>
+
+    <pre tabindex="0" aria-label="A few filters"><code>lp_parser diagnostics model.lp --format json | jq '.summary'
+lp_parser diagnostics model.lp --format json --code big-m-loose | jq '.diagnostics[].suggestion'
+lp-highs probe model.lp --format json | jq '.verdicts'</code></pre>
+    </div>
+
+<section id="scripts-use-files-and-flags-never-protocol-json" tabindex="-1">
+
+    <h2>Scripts use files and flags, never protocol JSON <a class="anchor-link" href="#scripts-use-files-and-flags-never-protocol-json" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Everything the editor and the terminal UI show is reachable from a shell. Add
       <code>--format json</code> and read the result with <code>jq</code>. Do not construct the editor protocol by hand:
       bare <code>lp-highs solve</code> reading a JSON request on standard input exists for the language server, and its
       framing and version are not a scripting interface. The file-based subcommands below take a path and a few flags.</p>
-    <div class="tablewrap"><table>
-      <tr><th>Command</th><th>0</th><th>1</th><th>2</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Scripts use files and flags, never protocol JSON"><table>
+<thead><tr><th scope="col">Command</th><th scope="col">0</th><th scope="col">1</th><th scope="col">2</th></tr></thead>
+<tbody>
       <tr><td><code>lp_parser diagnostics</code></td><td>no error-severity finding</td><td>an error-severity finding</td><td>failure or bad flag</td></tr>
       <tr><td><code>lp_parser diff</code></td><td>models match</td><td>models differ</td><td>failure</td></tr>
       <tr><td><code>lp_diff --summary</code></td><td>the summary was printed, whether or not the files differ</td><td>failure, such as an unreadable file</td><td>bad flag</td></tr>
       <tr><td><code>lp-highs solve, probe, diagnose, iis, ray, ranging, presolve</code></td><td>a result was written (infeasible and unbounded included)</td><td>solver or internal failure</td><td>usage, unreadable file, unsupported model, bad option</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>Warnings never change the exit status of <code>diagnostics</code>, so a gate on warnings reads the JSON. Ctrl-C
       cancels a running <code>lp-highs</code> command and exits 130; a second Ctrl-C exits at once. The table is also in
       <a href="../index.html#agents">the overview</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Static findings</p>
-    <h2>diagnostics --format json</h2>
+<section id="diagnostics-format-json" tabindex="-1">
+
+    <h2>diagnostics --format json <a class="anchor-link" href="#diagnostics-format-json" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The top level is <code>file</code>, <code>summary</code> (<code>error</code>, <code>warning</code>,
       <code>info</code>, <code>total</code>), <code>diagnostics[]</code>, <code>truncated[]</code> and
@@ -184,28 +213,27 @@ uc_census.lp 3 warnings
 uc_leak.lp 2 warnings
 uc_regressed.lp 1 warnings
 uc_unbounded.lp 1 warnings</code></pre>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Solver commands</p>
-    <h2>lp-highs, by question</h2>
+<section id="lp-highs-by-question" tabindex="-1">
+
+    <h2>lp-highs, by question <a class="anchor-link" href="#lp-highs-by-question" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Install with <code>cargo install --locked lp-highs</code>. Every command takes a file (LP, or MPS
       with a <code>.mps</code> extension), <code>--format json</code> and <code>--pretty</code>, and reads the
       <a href="sharing-settings.html">shared settings</a> unless you pass <code>--no-config</code>. <code>solve</code>,
       <code>probe</code> and <code>diagnose</code> also take <code>--time-limit</code> and <code>--options</code> (a HiGHS
       options file); <code>solve</code> and <code>probe</code> take <code>--presolve</code> and <code>--threads</code>.</p>
-    <div class="tablewrap"><table>
-      <tr><th>Question</th><th>Command</th><th>JSON fields</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="lp-highs, by question"><table>
+<thead><tr><th scope="col">Question</th><th scope="col">Command</th><th scope="col">JSON fields</th></tr></thead>
+<tbody>
       <tr><td>Where does the root of a MIP stand?</td><td><code>lp-highs probe FILE --max-nodes 200</code></td><td>measured (relaxationStatus, rootBound, boundAfterCuts, incumbent, gapAfterCuts, integerColumns, fractionalColumns, fractionalFamilies[], search), verdicts[], timings, notes[]</td></tr>
       <tr><td>What does the solver say?</td><td><code>lp-highs solve FILE</code></td><td>status, objectiveValue, mipGap, timings, variables[], constraints[], infeasibility, log</td></tr>
       <tr><td>Why is it infeasible?</td><td><code>lp-highs diagnose FILE</code>, <code>lp-highs iis FILE</code></td><td>status, infeasibility (method <code>iis</code> or <code>elastic</code>, constraints[], bounds[], totalViolation)</td></tr>
       <tr><td>Why is it unbounded?</td><td><code>lp-highs ray FILE</code></td><td>status, directions and suspects</td></tr>
       <tr><td>How sensitive is the optimum?</td><td><code>lp-highs ranging FILE</code></td><td>costs and rows</td></tr>
       <tr><td>What does presolve remove?</td><td><code>lp-highs presolve FILE</code></td><td>removedRows and removedCols</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <h3>Probe as JSON</h3>
 <pre class="tty" tabindex="0" aria-label="lp-highs probe of uc_weak.lp as JSON, filtered with jq"><code><span class="dim">$ lp-highs probe uc_weak.lp --format json | jq -c '{rootBound: .measured.rootBound, boundAfterCuts: .measured.boundAfterCuts, incumbent: .measured.incumbent, fractionalFamilies: .measured.fractionalFamilies, verdicts: [.verdicts[].code]}'</span>
 {"rootBound":620.76,"boundAfterCuts":1260.9612590799031,"incumbent":1535.0,"fractionalFamilies":[{"family":"u","fractional":4,"total":4}],"verdicts":["weakBound"]}</code></pre>
@@ -224,13 +252,10 @@ Infeasible: cheapest rows to relax (elastic relaxation):
       cheapest relaxation is the <code>demand</code> row, violated by 150. The probe, by contrast, refuses a model with no
       integer column and exits 2 (<a href="root-probe.html#limits">see the probe page</a>); <code>diagnose</code> and
       <code>solve</code> still apply to it.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Pipeline</p>
-    <h2>A complete check</h2>
+<section id="a-complete-check" tabindex="-1">
+
+    <h2>A complete check <a class="anchor-link" href="#a-complete-check" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Putting the pieces together, in the order that costs least first:</p>
 <pre tabindex="0" aria-label="A shell sequence for a model check in CI"><code>set -euo pipefail
@@ -251,59 +276,38 @@ lp-highs probe "$model" --time-limit 120 --format json |
       differently from a weak root. The commands in each step are exercised by
       <code>docs/walkthroughs/check.sh</code>.</p>
     <p style="margin-top:1.4rem;">Next: <a href="sharing-settings.html">sharing settings</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#agents">agents and scripts reference: JSON fields and exit codes</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="comparing-versions.html">← Comparing model versions</a><a href="index.html">All walkthroughs</a><a href="sharing-settings.html">Sharing settings →</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="comparing-versions.html"><span class="pager-dir">← Previous</span><span class="pager-title">5. Comparing versions</span></a>
+      <a class="next" href="sharing-settings.html"><span class="pager-dir">Next →</span><span class="pager-title">7. Sharing .lp.toml</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#scripts-use-files-and-flags-never-protocol-json">Scripts use files and flags, never protocol JSON</a></li>
+        <li><a href="#diagnostics-format-json">diagnostics --format json</a></li>
+        <li><a href="#lp-highs-by-question">lp-highs, by question</a></li>
+        <li><a href="#a-complete-check">A complete check</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

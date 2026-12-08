@@ -7,22 +7,55 @@
 <meta name="description" content="This page does not exist. Go to the lp_parser_rs overview, the MIP tuning guide or the walkthroughs.">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/lp_parser_rs/assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
+<script>
+  try {
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
+  } catch (e) {}
+</script>
 <link rel="stylesheet" href="/lp_parser_rs/assets/site.css">
 </head>
 <body>
-<main>
-<section>
-  <div class="wrap">
-    <h1>Page not found</h1>
-    <p class="lead">That address does not exist on this site. These do:</p>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <a class="site-logo" href="/lp_parser_rs/">lp_parser_rs</a>
+    </div>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="/lp_parser_rs/">Overview</a></li>
+        <li><a href="/lp_parser_rs/tui.html">TUI (lp_diff)</a></li>
+        <li><a href="/lp_parser_rs/tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="/lp_parser_rs/walkthroughs/">Walkthroughs</a></li>
+        <li><a href="/lp_parser_rs/showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
+  </div>
+</header>
+<div class="page-shell">
+  <main>
+    <div class="doc-header">
+      <h1 id="main-title" tabindex="-1">Page not found</h1>
+      <p class="lead">That address does not exist on this site. These do:</p>
+    </div>
     <ul>
       <li><a href="/lp_parser_rs/">lp_parser_rs overview: library, CLI, TUI, language server, Python</a></li>
       <li><a href="/lp_parser_rs/tuning-mip.html">Tuning a MIP: find a loose big-M, tighten it, probe the root</a></li>
       <li><a href="/lp_parser_rs/walkthroughs/">MIP performance walkthroughs</a></li>
       <li><a href="/lp_parser_rs/tui.html">lp_diff, the terminal diff viewer for LP and MPS files</a></li>
     </ul>
-  </div>
-</section>
-</main>
+  </main>
+</div>
+<script src="/lp_parser_rs/assets/site.js" defer></script>
 </body>
 </html>
