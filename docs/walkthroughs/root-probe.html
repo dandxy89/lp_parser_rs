@@ -25,7 +25,7 @@
       "description": "Read lp-highs probe output: root relaxation bound, bound after cuts, incumbent, fractional families and heuristic verdicts, and what a clean probe means.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/root-probe.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "LP relaxation"}, {"@type": "Thing", "name": "HiGHS"}, {"@type": "Thing", "name": "Mixed-integer programming"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,57 +42,87 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
-  </div>
-</nav>
-
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 4 *\</p>
-      <h1>The root probe,<span class="line2">read it, and when it is empty.</span></h1>
-      <p class="sub">A weak-bound plant model where the verdict is not empty, three formulations measured, and an honest account of what a clean probe, and a weak one, do and do not tell you.</p>
-    </div>
-    <pre tabindex="0" aria-label="The probe, as a script would run it"><code>lp-highs probe uc_weak.lp
-lp-highs probe uc_weak.lp --max-nodes 2000
-lp-highs probe uc_weak.lp --format json | jq .verdicts</code></pre>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
 </header>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">What it measures</p>
-    <h2>The probe in one paragraph</h2>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html" aria-current="page">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">4. The HiGHS root probe</li></ol></nav>
+        <a class="fixture-pill" href="models/uc_weak.lp" download>↓ uc_weak.lp</a>
+      </div>
+      <h1 id="main-title" tabindex="-1">The root probe, read it, and when it is empty.</h1>
+      <p class="lead">A weak-bound plant model where the verdict is not empty, three formulations measured, and an honest account of what a clean probe, and a weak one, do and do not tell you.</p>
+
+    <pre tabindex="0" aria-label="The probe, as a script would run it"><code>lp-highs probe uc_weak.lp
+lp-highs probe uc_weak.lp --max-nodes 2000
+lp-highs probe uc_weak.lp --format json | jq .verdicts</code></pre>
+    </div>
+
+<section id="the-probe-in-one-paragraph" tabindex="-1">
+
+    <h2>The probe in one paragraph <a class="anchor-link" href="#the-probe-in-one-paragraph" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The probe solves the LP relaxation, then the MIP with a node limit of one (the root), and reports
       what it saw. It does not search the tree unless you ask with <code>--max-nodes</code>. You can reach it from
@@ -100,8 +130,9 @@ lp-highs probe uc_weak.lp --format json | jq .verdicts</code></pre>
       Markdown report), and the <code>lp/probe</code> language server request. Each stage is limited by
       <code>--time-limit</code>, or <code>[solver] probe_time_limit</code> in the
       <a href="sharing-settings.html">shared settings</a>.</p>
-    <div class="tablewrap"><table>
-      <tr><th>Line</th><th>Meaning</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="The probe in one paragraph"><table>
+<thead><tr><th scope="col">Line</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
       <tr><td>Presolve: rows a -&gt; b</td><td>What HiGHS's presolve removed before solving</td></tr>
       <tr><td>LP relaxation: root bound</td><td>The optimum with every integer column relaxed to continuous; for a minimisation, a lower bound on the answer</td></tr>
       <tr><td>bound after cuts</td><td>The bound once the root's cutting planes have run</td></tr>
@@ -110,16 +141,14 @@ lp-highs probe uc_weak.lp --format json | jq .verdicts</code></pre>
       <tr><td>Integer columns: n (k fractional)</td><td>How many integer columns exist and how many are fractional in the relaxation</td></tr>
       <tr><td>u: k of n fractional</td><td>The same, grouped by name family: <code>u_1</code> and <code>u_2</code> are family <code>u</code>, <code>ship_3_12</code> is <code>ship</code></td></tr>
       <tr><td>Verdicts</td><td>Rules of thumb over those numbers, always labelled heuristic</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>The measured figures and the verdicts are kept apart on purpose: the first block is HiGHS's own reporting, the
       second is this tool's opinion.</p>
-    
-  </div>
 </section>
-<section id="weak">
-  <div class="wrap">
-    <p class="sec-label">Reading a real one</p>
-    <h2>A plant model with a weak bound</h2>
+<section id="weak" tabindex="-1">
+
+    <h2>A plant model with a weak bound <a class="anchor-link" href="#weak" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The loose-M model on the previous page probes clean, as the next section shows. To see a probe that
       says something, <a href="models/uc_weak.lp" download>uc_weak.lp</a> is a small plant-location model: four plants, thirty regions, each plant
@@ -174,13 +203,10 @@ Verdicts (rules of thumb, not proofs):
     <p>The verdict was right about the relaxation and irrelevant to the cost of this model. On a model with thousands of
       plants and periods the same weakness is where the tree grows. The probe tells you the relaxation is weak; only
       the full solve tells you what it costs.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Does the fix help?</p>
-    <h2>Three formulations, measured</h2>
+<section id="three-formulations-measured" tabindex="-1">
+
+    <h2>Three formulations, measured <a class="anchor-link" href="#three-formulations-measured" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The static findings suggested two changes: tighten M (<code>big-m-loose</code>) and link each
       region on its own (<code>weak-aggregated-link</code>). The probe measures both.</p>
@@ -199,26 +225,25 @@ Root: Optimal after 1 node(s); bound after cuts 1535, incumbent 1535, gap 0.00%
 Integer columns: 4 (0 fractional in the relaxation)
 Verdicts: none
 Note: the root solve proved optimality: presolve, cuts and heuristics closed the gap, so there is nothing to triage</code></pre>
-    <div class="tablewrap"><table>
-      <tr><th></th><th>M = 1000</th><th>M = 300</th><th>one link per region</th></tr>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="Three formulations, measured"><table>
+<thead><tr><th scope="col"></th><th scope="col">M = 1000</th><th scope="col">M = 300</th><th scope="col">one link per region</th></tr></thead>
+<tbody>
       <tr><td>LP relaxation bound</td><td>620.76</td><td>1220.03</td><td>1535</td></tr>
       <tr><td>Bound after cuts</td><td>1260.96</td><td>1260.96</td><td>1535</td></tr>
       <tr><td>Incumbent</td><td>1535</td><td>1535</td><td>1535</td></tr>
       <tr><td>Gap after cuts</td><td>17.85%</td><td>17.85%</td><td>0.00%</td></tr>
       <tr><td>Fractional switches</td><td>4 of 4</td><td>4 of 4</td><td>0 of 4</td></tr>
       <tr><td>Verdict</td><td>weakBound</td><td>weakBound</td><td>none</td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>Tightening M nearly doubled the relaxation bound, from 620.76 to 1220.03, and changed nothing after cuts: HiGHS
       had already reached 1260.96 either way. The finding that mattered was the other one. With one link per region
       (172 lines, one row for each of the 120 pairs) the relaxation is already integral and the root is done. The extra
       rows are the price; whether they pay off on your model is exactly what the probe and a timed solve are for.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">When it says nothing</p>
-    <h2>&ldquo;Nothing to triage&rdquo;</h2>
+<section id="ldquo-nothing-to-triage-rdquo" tabindex="-1">
+
+    <h2>&ldquo;Nothing to triage&rdquo; <a class="anchor-link" href="#ldquo-nothing-to-triage-rdquo" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">A clean probe is a result. Here is the tightened four-unit model from the last page:</p>
 <pre class="tty" tabindex="0" aria-label="Last lines of lp-highs probe on uc_tight.lp"><code><span class="dim">$ lp-highs probe uc_tight.lp | tail -2</span>
@@ -230,20 +255,19 @@ Note: the root solve proved optimality: presolve, cuts and heuristics closed the
       Look next at the search: <code>lp-highs probe --max-nodes 1000</code> (a stalled bound over many nodes raises the
       <em>symmetry</em> verdict), <code>lp-highs solve --log</code> for the solver's own log, and the model's numerics
       (<code>lp_parser diagnostics</code> without the category filter).</p>
-    
-  </div>
 </section>
-<section id="limits">
-  <div class="wrap">
-    <p class="sec-label">Verdicts and limits</p>
-    <h2>What each verdict means, and what the probe refuses</h2>
+<section id="limits" tabindex="-1">
 
-    <div class="tablewrap"><table>
-      <tr><th>Verdict (JSON code)</th><th>Fires when</th><th>Points at</th></tr>
+    <h2>What each verdict means, and what the probe refuses <a class="anchor-link" href="#limits" aria-label="Link to this section">#</a></h2>
+
+    <div class="tablewrap" tabindex="0" role="region" aria-label="What each verdict means, and what the probe refuses"><table>
+<thead><tr><th scope="col">Verdict (JSON code)</th><th scope="col">Fires when</th><th scope="col">Points at</th></tr></thead>
+<tbody>
       <tr><td>WeakBound (<code>weakBound</code>)</td><td>the gap after cuts is above 10%</td><td>Loose big-M, weak aggregated links</td></tr>
       <tr><td>NoIncumbent (<code>noIncumbent</code>)</td><td>the root heuristics found no feasible solution</td><td>Equality rows, tight capacities, integer links that make feasibility hard; try a start</td></tr>
       <tr><td>Symmetry (<code>symmetry</code>)</td><td>at least 1000 nodes were searched and the bound moved less than 1% of the way to the incumbent</td><td>Interchangeable machines, vehicles or periods; needs <code>--max-nodes</code></td></tr>
-    </table></div>
+    </tbody>
+</table></div>
     <p>The same figures in JSON, for a script (the field list is on the <a href="agents-and-ci.html">agents page</a>):</p>
 <pre class="tty" tabindex="0" aria-label="lp-highs probe of uc_weak.lp as JSON, filtered with jq"><code><span class="dim">$ lp-highs probe uc_weak.lp --format json | jq -c '{rootBound: .measured.rootBound, boundAfterCuts: .measured.boundAfterCuts, incumbent: .measured.incumbent, fractionalFamilies: .measured.fractionalFamilies, verdicts: [.verdicts[].code]}'</span>
 {"rootBound":620.76,"boundAfterCuts":1260.9612590799031,"incumbent":1535.0,"fractionalFamilies":[{"family":"u","fractional":4,"total":4}],"verdicts":["weakBound"]}</code></pre>
@@ -261,59 +285,39 @@ lp-highs: the model has no integer or binary columns: there is no root to probe<
         HiGHS 1.15.0 and are reproduced by <code>check.sh</code>; a different version may cut differently.</li>
     </ul>
     <p style="margin-top:1.4rem;">Next: <a href="comparing-versions.html">comparing model versions</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#agents">lp-highs commands and JSON fields</a> and the <a href="../tui.html#diagnostics">diagnostics pane in lp_diff</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="unbounded-big-m.html">← Unbounded big-M and integrality leaks</a><a href="index.html">All walkthroughs</a><a href="comparing-versions.html">Comparing model versions →</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="unbounded-big-m.html"><span class="pager-dir">← Previous</span><span class="pager-title">3. Unbounded big-M &amp; leaks</span></a>
+      <a class="next" href="comparing-versions.html"><span class="pager-dir">Next →</span><span class="pager-title">5. Comparing versions</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#the-probe-in-one-paragraph">The probe in one paragraph</a></li>
+        <li><a href="#weak">A plant model with a weak bound</a></li>
+        <li><a href="#three-formulations-measured">Three formulations, measured</a></li>
+        <li><a href="#ldquo-nothing-to-triage-rdquo">&ldquo;Nothing to triage&rdquo;</a></li>
+        <li><a href="#limits">What each verdict means, and what the probe refuses</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>

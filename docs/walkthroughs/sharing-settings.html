@@ -25,7 +25,7 @@
       "description": "Layer thresholds, solver limits and diff tolerances across a user file, a repository .lp.toml and flags, and see where each value came from.",
       "url": "https://dandxy89.github.io/lp_parser_rs/walkthroughs/sharing-settings.html",
       "inLanguage": "en",
-      "dateModified": "2026-12-01",
+      "dateModified": "2026-12-08",
       "about": [{"@type": "Thing", "name": "TOML configuration"}, {"@type": "Thing", "name": "Model diagnostics"}, {"@type": "Thing", "name": "HiGHS"}],
       "author": {"@type": "Person", "name": "Dan Dixey", "url": "https://github.com/dandxy89"},
       "isPartOf": {"@id": "https://dandxy89.github.io/lp_parser_rs/#website"}
@@ -42,57 +42,87 @@
 }
 </script>
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="../assets/site.css">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
 <script>
-  // set the stored theme before first paint, so the page never flashes the wrong one
   try {
-    var t = localStorage.getItem("theme");
-    if (t) document.documentElement.dataset.theme = t;
+    var cs = localStorage.getItem("color-scheme") || localStorage.getItem("theme");
+    if (cs === "light" || cs === "dark") {
+      document.querySelector('meta[name="color-scheme"]').content = cs;
+    }
   } catch (e) {}
 </script>
+<link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
-<nav aria-label="Sections">
-  <div class="row">
-    <span class="brand"><a href="../index.html">lp_parser_rs</a></span>
-    <div class="links">
-      <a href="../index.html#library">Library</a>
-      <a href="../index.html#cli">CLI</a>
-      <a href="../tui.html">TUI</a>
-      <a href="../index.html#lsp">LSP</a>
-      <a href="../index.html#python">Python</a>
-      <a href="../index.html#install">Install</a>
-      <a href="../tuning-mip.html">Tuning MIPs</a>
-      <a href="index.html" aria-current="true">Walkthroughs</a>
-      <a href="../showcase/">Showcase</a>
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a>
+<a href="#main-title" class="skip-link visually-hidden">Skip to content</a>
+<header class="site-header">
+  <div class="header-inner">
+    <div class="brand-group">
+      <button class="docs-tree-button" type="button" popovertarget="docs-sidebar" aria-controls="docs-sidebar">Docs</button>
+      <a class="site-logo" href="../index.html">lp_parser_rs</a>
     </div>
-    <button class="theme-toggle" type="button" aria-label="Switch between light and dark">theme</button>
-  </div>
-</nav>
-
-<header class="hero">
-  <div class="wrap">
-    <div>
-      <a class="backlink" href="index.html">← all walkthroughs</a>
-      <p class="eyebrow">\* walkthrough 7 *\</p>
-      <h1>Sharing settings:<span class="line2">one .lp.toml for the team.</span></h1>
-      <p class="sub">A team file, the layers behind it, lp_parser config to see where every value came from, and the reason a repository file cannot choose which program your editor runs.</p>
-    </div>
-    <pre tabindex="0" aria-label="See where each value comes from"><code>lp_parser config --model model.lp
-lp_parser config path --model model.lp
-lp_parser config init --repo</code></pre>
+    <nav class="site-nav" aria-label="Primary">
+      <button class="menu-button" type="button" popovertarget="site-menu" popovertargetaction="toggle" aria-controls="site-menu"><span>Menu</span></button>
+      <ul id="site-menu" class="site-menu" popover="auto">
+        <li><a href="../index.html">Overview</a></li>
+        <li><a href="../tui.html">TUI (lp_diff)</a></li>
+        <li><a href="../tuning-mip.html">Tuning MIPs</a></li>
+        <li><a href="../walkthroughs/" aria-current="true">Walkthroughs</a></li>
+        <li><a href="../showcase/">Showcase</a></li>
+        <li class="nav-sep" aria-hidden="true"></li>
+        <li><a href="https://docs.rs/lp_parser_rs">docs.rs ↗</a></li>
+        <li><a href="https://crates.io/crates/lp_parser_rs">crates.io ↗</a></li>
+        <li><a href="https://github.com/dandxy89/lp_parser_rs">GitHub ↗</a></li>
+      </ul>
+      <button class="theme-toggle" type="button" aria-label="Switch theme">dark</button>
+    </nav>
   </div>
 </header>
 
-<main>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Layers</p>
-    <h2>Where a setting comes from</h2>
+<div class="page-shell layout-manual">
+  <nav id="docs-sidebar" class="docs-sidebar" aria-label="Documentation">
+    <div class="sidebar-group">
+      <div class="sidebar-heading">Reference</div>
+      <ul class="sidebar-list">
+        <li><a href="../index.html">Overview &amp; CLI</a></li>
+        <li><a href="../tui.html">lp_diff Terminal UI</a></li>
+      </ul>
+    </div>
+    <div class="sidebar-group">
+      <div class="sidebar-heading">MIP Performance</div>
+      <ul class="sidebar-list">
+        <li><a href="../tuning-mip.html">Tuning a MIP (end to end)</a></li>
+        <li><a href="index.html">Walkthroughs hub</a></li>
+        <li><a href="reading-the-findings.html">1. Reading the findings</a></li>
+        <li><a href="tightening-big-m.html">2. Tightening a loose big-M</a></li>
+        <li><a href="unbounded-big-m.html">3. Unbounded big-M &amp; leaks</a></li>
+        <li><a href="root-probe.html">4. The HiGHS root probe</a></li>
+        <li><a href="comparing-versions.html">5. Comparing versions</a></li>
+        <li><a href="agents-and-ci.html">6. Agents and CI</a></li>
+        <li><a href="sharing-settings.html" aria-current="page">7. Sharing .lp.toml</a></li>
+      </ul>
+    </div>
+  </nav>
+  <main>
+    <div class="doc-header">
+      <div class="doc-meta-top">
+        <nav class="breadcrumb" aria-label="Breadcrumb"><ol><li><a href="../index.html">lp_parser_rs</a></li><li><a href="index.html">Walkthroughs</a></li><li aria-current="page">7. Sharing .lp.toml</li></ol></nav>
+        
+      </div>
+      <h1 id="main-title" tabindex="-1">Sharing settings: one .lp.toml for the team.</h1>
+      <p class="lead">A team file, the layers behind it, lp_parser config to see where every value came from, and the reason a repository file cannot choose which program your editor runs.</p>
+
+    <pre tabindex="0" aria-label="See where each value comes from"><code>lp_parser config --model model.lp
+lp_parser config path --model model.lp
+lp_parser config init --repo</code></pre>
+    </div>
+
+<section id="where-a-setting-comes-from" tabindex="-1">
+
+    <h2>Where a setting comes from <a class="anchor-link" href="#where-a-setting-comes-from" aria-label="Link to this section">#</a></h2>
 
     <p class="lead"><code>lp_parser</code>, <code>lp_diff</code>, <code>lp-lsp</code> and <code>lp-highs</code> read one
       TOML configuration, so a repository can pin thresholds once and every tool agrees. Settings come from, lowest
@@ -110,13 +140,10 @@ lp_parser config init --repo</code></pre>
       <code>lp_parser analyze</code>, <code>diagnostics</code>, <code>diff</code> and <code>config</code> read
       configuration; <code>parse</code>, <code>info</code>, <code>convert</code> and <code>solve</code> do not. The
       full reference is in the <a href="https://github.com/dandxy89/lp_parser_rs#configuration-file">README</a>.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">A team file</p>
-    <h2>One .lp.toml for the repository</h2>
+<section id="one-lp-toml-for-the-repository" tabindex="-1">
+
+    <h2>One .lp.toml for the repository <a class="anchor-link" href="#one-lp-toml-for-the-repository" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">Save <a href="models/team.lp.toml" download>team.lp.toml</a> as <code>.lp.toml</code> at the root of the repository that holds
       your models and commit it. <code>lp_parser config init --repo</code> writes a fully commented starter.</p>
@@ -149,13 +176,10 @@ abs_tol = 1e-9</code></pre>
       <li><code>[diff]</code> are the tolerances and <code>rename</code> rules of
         <a href="comparing-versions.html">the comparison</a>; <code>[tui]</code> are theme and display choices.</li>
     </ul>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">See what applies</p>
-    <h2>lp_parser config</h2>
+<section id="lp-parser-config" tabindex="-1">
+
+    <h2>lp_parser config <a class="anchor-link" href="#lp-parser-config" aria-label="Link to this section">#</a></h2>
 
     <p class="lead"><code>lp_parser config</code> prints the effective value of every setting and the layer it came from.
       The output here is from a throwaway repository that holds the file above, with the same model beside it; I have
@@ -195,13 +219,10 @@ repo: /work/plant/.lp.toml (found)</code></pre>
 0</code></pre>
 <pre class="tty" tabindex="0" aria-label="Count of singleton-row findings with --no-config"><code><span class="dim">$ lp_parser diagnostics uc_census.lp --no-config | grep -c '^\[INFO\] singleton-row' || true</span>
 1</code></pre>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
-    <p class="sec-label">Security</p>
-    <h2>What a repository file may not set</h2>
+<section id="what-a-repository-file-may-not-set" tabindex="-1">
+
+    <h2>What a repository file may not set <a class="anchor-link" href="#what-a-repository-file-may-not-set" aria-label="Link to this section">#</a></h2>
 
     <p class="lead">The language server runs the program named by <code>helper_path</code> to solve. A
       <code>.lp.toml</code> arrives with a cloned repository, so honouring it there would let that repository choose
@@ -246,59 +267,37 @@ theme                            = "flat-dark"              # user ~/.config/lp/
       applies to <code>lp_parser diagnostics</code> and to the counts in <code>lp_diff --summary</code>, since the server publishes every severity.</p>
     <p style="margin-top:1.4rem;">That is the end of the walkthroughs. Go back to the <a href="index.html">index</a> for the
       order to read them in.</p>
-    
-  </div>
 </section>
-<section>
-  <div class="wrap">
+<section tabindex="-1">
     <p style="margin-top:2rem;">Overview: <a href="../tuning-mip.html">tuning a MIP from a loose big-M to the root</a>. Reference: the <a href="../index.html#cli-config">lp_parser config command</a>.</p>
-    <p class="pager" style="display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;justify-content:space-between;margin-top:2.5rem;"><a href="agents-and-ci.html">← Agents and CI</a><a href="index.html">All walkthroughs</a></p>
-  </div>
 </section>
-</main>
+    <nav class="doc-pager" aria-label="Guide pagination">
+      <a class="prev" href="agents-and-ci.html"><span class="pager-dir">← Previous</span><span class="pager-title">6. Agents and CI</span></a>
+    </nav>
+  </main>
+  <aside class="toc-rail" aria-label="On this page">
+    <div class="toc-sticky">
+      <div class="sidebar-heading">On this page</div>
+      <ul class="toc-list">
+        <li><a href="#where-a-setting-comes-from">Where a setting comes from</a></li>
+        <li><a href="#one-lp-toml-for-the-repository">One .lp.toml for the repository</a></li>
+        <li><a href="#lp-parser-config">lp_parser config</a></li>
+        <li><a href="#what-a-repository-file-may-not-set">What a repository file may not set</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
 
-<footer>
-  <div class="wrap">
-    <p class="end">End</p>
-    <p>lp_parser_rs · dual-licensed MIT / Apache-2.0 ·
-      <a href="../index.html">overview</a> ·
-      <a href="index.html">walkthroughs</a> ·
-      <a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
+<footer class="site-footer">
+  <div class="footer-inner">
+    <span>lp_parser_rs · MIT / Apache-2.0</span>
+    <span><a href="https://crates.io/crates/lp_parser_rs">crates.io</a> ·
       <a href="https://docs.rs/lp_parser_rs">docs.rs</a> ·
       <a href="https://pypi.org/project/parse-lp/">PyPI</a> ·
-      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></p>
+      <a href="https://github.com/dandxy89/lp_parser_rs">GitHub</a></span>
   </div>
 </footer>
 
-<script>
-  (function () {
-    var root = document.documentElement;
-    var btn = document.querySelector(".theme-toggle");
-    var media = window.matchMedia("(prefers-color-scheme: dark)");
-    var dark = function () {
-      return root.dataset.theme ? root.dataset.theme === "dark" : media.matches;
-    };
-    var metas = document.querySelectorAll('meta[name="theme-color"]');
-    var label = function () {
-      var d = dark();
-      btn.textContent = d ? "light" : "dark";
-      btn.setAttribute("aria-pressed", d ? "true" : "false");
-      // an explicit choice overrides the media-query theme-color pair
-      if (root.dataset.theme) {
-        for (var i = 0; i < metas.length; i++) metas[i].content = d ? "#14171a" : "#ffffff";
-      }
-    };
-    btn.addEventListener("click", function () {
-      var next = dark() ? "light" : "dark";
-      root.dataset.theme = next;
-      try { localStorage.setItem("theme", next); } catch (e) {}
-      label();
-    });
-    media.addEventListener("change", label);
-    label();
-  })();
-</script>
-
-<script src="../assets/site.js"></script>
+<script src="../assets/site.js" defer></script>
 </body>
 </html>
