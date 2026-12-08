@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.2](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.1...lp-lsp-v1.2.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **vscode:** override glob and minimatch to patched versions ([#259](https://github.com/dandxy89/lp_parser_rs/issues/259)) ([c8fe3ba](https://github.com/dandxy89/lp_parser_rs/commit/c8fe3ba14d0cc2664616ee5bfa67d81356825659))
+
 ## [1.2.1](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.0...lp-lsp-v1.2.1) (2026-12-08)
 
 
