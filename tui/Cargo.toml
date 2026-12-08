@@ -30,7 +30,7 @@ editor = ["dep:lp-lsp", "dep:ls-types"]
 
 [dependencies]
 lp_parser_rs = { path = "../rust", version = "5", features = ["config", "csv", "diff", "serde"] }
-lp-highs = { path = "../solver", version = "0.1.0" }
+lp-highs = { path = "../solver", version = "0.2.0" }
 
 arboard = "3.6.1"
 csv = "1.4.0"
