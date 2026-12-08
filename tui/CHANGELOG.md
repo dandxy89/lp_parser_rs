@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.1](https://github.com/dandxy89/lp_parser_rs/compare/lp_diff-v4.3.0...lp_diff-v4.3.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* bump lp-highs requirement to 0.2.0 in lsp and tui ([3bbc86c](https://github.com/dandxy89/lp_parser_rs/commit/3bbc86c8bbbd9d25560b2338d9b193c73afb4a0b))
+
 ## [4.3.0](https://github.com/dandxy89/lp_parser_rs/compare/lp_diff-v4.2.0...lp_diff-v4.3.0) (2026-12-01)
 
 
