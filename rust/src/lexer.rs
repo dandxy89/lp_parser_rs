@@ -1,4 +1,4 @@
-//! Lexer for LP files using Logos.
+//! Lexer for LP files.
 //!
 //! This module provides a token-based lexer for Linear Programming files,
 //! handling case-insensitive keywords, numbers, identifiers, and operators.
@@ -35,9 +35,8 @@ use std::borrow::Cow;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 use std::ops::Range;
 
-use logos::Logos;
-
 use crate::model::{ComparisonOp, GeneralFunction, ObjectiveAttributes, SOSType, Sense, VariableType};
+use crate::scanner::{RawItem, scan};
 
 /// Lexer error type, also used for semantic errors raised while assembling
 /// objective/constraint bodies (see [`crate::assemble`]).
@@ -51,7 +50,7 @@ pub struct LexerError {
 
 // === Raw intermediate types ===
 //
-// These types are produced by the LALRPOP grammar during parsing and use
+// These types are produced by the LP grammar during parsing and use
 // `&'input str` for zero-copy name references. They are converted to the
 // final interned model types in `problem.rs`.
 
@@ -264,165 +263,112 @@ impl Display for LexerError {
 }
 
 /// Tokens for LP file parsing
-#[derive(Logos, Debug, Clone, PartialEq)]
-#[logos(skip r"[ \t\r]+")] // Skip horizontal whitespace (not newlines)
-#[logos(error = LexerError)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Token<'input> {
     // === Keywords (case-insensitive) ===
-    /// Optimisation sense: minimize
-    #[regex(r"(?i)minimize|minimise|minimum|min", |_| Sense::Minimize, priority = 10)]
-    /// Optimisation sense: maximize
-    #[regex(r"(?i)maximize|maximise|maximum|max", |_| Sense::Maximize, priority = 10)]
+    /// Optimisation sense: `minimize` / `minimise` / `minimum` / `min`, and the
+    /// same for `maximize`
     SenseKw(Sense),
 
     /// Gurobi multi-objective marker after the sense (`Minimize multi-objectives`)
-    #[regex(r"(?i)multi-objectives?", priority = 10)]
     MultiObjectives,
 
     /// Subject to / constraints header
-    #[regex(r"(?i)subject[ \t]+to|such[ \t]+that|s\.t\.|st", priority = 10)]
     SubjectTo,
 
     /// Lazy constraints section header (CPLEX)
-    #[regex(r"(?i)lazy[ \t]+constraints", priority = 10)]
     LazyConstraints,
 
     /// User cuts section header (CPLEX)
-    #[regex(r"(?i)user[ \t]+cuts", priority = 10)]
     UserCuts,
 
     /// General constraints section header (Gurobi)
-    #[regex(r"(?i)general[ \t]+constraints?|general[ \t]+constrs?|gen[ \t]+cons|genconstrs?", priority = 10)]
     GeneralConstraints,
 
     /// Bounds section header
-    #[regex(r"(?i)bounds?", priority = 10)]
     Bounds,
 
     /// Generals section header
-    #[regex(r"(?i)generals?|gen", priority = 10)]
     Generals,
 
     /// Integers section header
-    #[regex(r"(?i)integers?", priority = 10)]
     Integers,
 
     /// Binaries section header
-    #[regex(r"(?i)binar(y|ies)|bin", priority = 10)]
     Binaries,
 
     /// Semi-continuous section header
-    #[regex(r"(?i)semi-continuous|semis?", priority = 10)]
     SemiContinuous,
 
     /// SOS section header
-    #[regex(r"(?i)sos", priority = 10)]
     Sos,
 
     /// End marker
-    #[regex(r"(?i)end", priority = 10)]
     End,
 
     /// Free variable keyword
-    #[regex(r"(?i)free", priority = 10)]
     Free,
 
-    /// SOS type S1
-    #[regex(r"(?i)s1", |_| SOSType::S1, priority = 10)]
-    /// SOS type S2
-    #[regex(r"(?i)s2", |_| SOSType::S2, priority = 10)]
+    /// SOS type `S1` or `S2`
     SosType(SOSType),
 
     // === Numbers and Infinity ===
     /// Infinity. Signs are separate tokens (like numbers) so that `-inflow`
     /// lexes as `-` and the identifier `inflow`, not `-inf` followed by `low`.
-    #[regex(r"(?i)inf(inity)?", |_| f64::INFINITY, priority = 9)]
     Infinity(f64),
 
     /// Numeric value (integer, float, scientific notation)
     /// Matches: 42, 3.14, .5, 1e5, 1.5e-3
     /// Note: Leading +/- are separate tokens to correctly parse expressions like "+4z"
-    #[regex(r"([0-9]+\.?[0-9]*|[0-9]*\.[0-9]+)([eE][+-]?[0-9]+)?", parse_number, priority = 8)]
     Number(f64),
 
     // === Operators ===
     /// Less than or equal (CPLEX accepts both `<=` and `=<`)
-    #[token("<=")]
-    #[token("=<")]
     Lte,
 
     /// Greater than or equal (CPLEX accepts both `>=` and `=>`)
-    #[token(">=")]
-    #[token("=>")]
     Gte,
 
     /// Less than
-    #[token("<")]
     Lt,
 
     /// Greater than
-    #[token(">")]
     Gt,
 
     /// Equals
-    #[token("=")]
     Eq,
 
     /// Plus sign
-    #[token("+")]
     Plus,
 
     /// Minus sign
-    #[token("-")]
     Minus,
 
     /// Single colon
-    #[token(":")]
     Colon,
 
     /// Double colon (for SOS constraints)
-    #[token("::")]
     DoubleColon,
 
     /// Opening bracket of a quadratic block (`[ x ^ 2 + 2 x * y ]`).
-    #[token("[", priority = 10)]
     LBracket,
 
     /// Closing bracket of a quadratic block.
-    #[token("]", priority = 10)]
     RBracket,
 
     /// Exponent of a squared quadratic term (`x ^ 2`).
-    #[token("^")]
     Caret,
 
     /// Product of two variables in a quadratic term (`x * y`).
-    #[token("*")]
     Star,
 
     /// Division of an objective's quadratic block (`[ ... ] / 2`).
-    #[token("/")]
     Slash,
 
     /// Implication arrow of an indicator constraint (`b = 1 -> x <= 3`).
     /// A `-` directly followed by `>` never occurs in a linear expression, so
     /// this is unambiguous.
-    #[token("->")]
     Implies,
-
-    // === Structural ===
-    /// Newline (significant for some parsing contexts)
-    #[token("\n")]
-    Newline,
-
-    /// Block comment: \* ... *\ (may contain `*` and `\` that do not close it)
-    #[regex(r"\\\*([^*]|\*+[^*\\])*\*+\\")]
-    BlockComment,
-
-    /// Line comment: \ ... (a lone `\` before a newline is an empty comment)
-    #[regex(r"\\[^\n*][^\n]*", allow_greedy = true)]
-    #[token("\\")]
-    LineComment,
 
     // === Identifiers ===
     /// Variable/constraint name identifier.
@@ -436,40 +382,21 @@ pub enum Token<'input> {
     /// `>` is only accepted mid-name when followed by a non-numeric name
     /// character (Gurobi writes names like `ArcFlow%>%[0]`), so `y>=3` and
     /// `y>3` still lex as a comparison rather than as a variable `y>`.
-    #[regex(r"[a-zA-Z_!#$%&(),.;?@{}~'\[\]]([a-zA-Z0-9_!#$%&(),.;?@{}~'|\[\]]|-[a-zA-Z0-9_!#$%&(),.;?@{}~'|\[\]]|>[a-zA-Z_!#$%&(),;?@{}~'|\[\]])*", |lex| lex.slice(), priority = 5)]
     Identifier(&'input str),
-}
-
-/// Parse a slice matched by the number regex.
-fn parse_number<'input>(lex: &logos::Lexer<'input, Token<'input>>) -> Option<f64> {
-    let slice = lex.slice();
-    let Ok(value) = slice.parse::<f64>() else {
-        debug_assert!(false, "Logos regex matched '{slice}' but f64 parse failed - regex and parser are out of sync");
-        return None;
-    };
-    if value.is_nan() {
-        debug_assert!(false, "parse_number produced NaN from '{slice}' - this indicates a regex/parser mismatch");
-        return None;
-    }
-    Some(value)
 }
 
 /// A spanned token containing position information
 pub type Spanned<Tok, Loc, Error> = Result<(Loc, Tok, Loc), Error>;
 
-/// A raw token from the underlying Logos lexer with its span, and whether a
-/// line break separates it from the previous significant token.
-type RawItem<'input> = (Result<Token<'input>, LexerError>, Range<usize>, bool);
-
-/// Lexer adapter for LALRPOP.
+/// The token stream of an LP file.
 ///
 /// Skips comments and newlines, and resolves keywords that are also valid
 /// names by context (see the module documentation).
 pub struct Lexer<'input> {
-    inner: logos::Lexer<'input, Token<'input>>,
     input: &'input str,
-    /// One significant token of lookahead (`None` also once input is
-    /// exhausted: the Logos lexer keeps returning `None` at the end).
+    /// Byte offset of the first unscanned character.
+    position: usize,
+    /// One token of lookahead (`None` also once input is exhausted).
     peeked: Option<RawItem<'input>>,
     /// The last token handed to the parser.
     prev: Option<Token<'input>>,
@@ -481,28 +408,15 @@ impl<'input> Lexer<'input> {
     /// Create a new lexer for the given input
     #[must_use]
     pub fn new(input: &'input str) -> Self {
-        let mut inner = Token::lexer(input);
         // Skip a leading UTF-8 byte order mark, which some Windows editors
         // write, without shifting the byte offsets of the tokens after it.
-        if input.starts_with('\u{FEFF}') {
-            inner.bump('\u{FEFF}'.len_utf8());
-        }
-        Self { inner, input, peeked: None, prev: None, seen_subject_to: false }
+        let position = if input.starts_with('\u{FEFF}') { '\u{FEFF}'.len_utf8() } else { 0 };
+        Self { input, position, peeked: None, prev: None, seen_subject_to: false }
     }
 
-    /// Next significant raw token, skipping comments and newlines.
+    /// Next token before context is applied.
     fn raw_next(&mut self) -> Option<RawItem<'input>> {
-        let mut newline_before = false;
-        loop {
-            let token = self.inner.next()?;
-            let span = self.inner.span();
-            match token {
-                Ok(Token::Newline) => newline_before = true,
-                Ok(Token::BlockComment) => newline_before |= self.inner.slice().contains('\n'),
-                Ok(Token::LineComment) => {}
-                other => return Some((other, span, newline_before)),
-            }
-        }
+        scan(self.input, &mut self.position)
     }
 
     fn take_next(&mut self) -> Option<RawItem<'input>> {
@@ -604,7 +518,7 @@ impl<'input> Iterator for Lexer<'input> {
                 Some(Ok((span.start, tok, span.end)))
             }
             Err(mut e) => {
-                // Logos errors carry no location: point at the offending text.
+                // The scanner reports no location: point at the offending text.
                 e.position = span.start;
                 if e.message.is_none() {
                     e.message = Some(format!("unrecognised token '{}'", &self.input[span]));
@@ -631,13 +545,14 @@ mod tests {
     }
 
     fn tokenize_raw(input: &str) -> Vec<Option<Token<'_>>> {
-        Token::lexer(input).map(Result::ok).collect()
+        let mut position = 0;
+        std::iter::from_fn(|| scan(input, &mut position)).map(|(token, ..)| token.ok()).collect()
     }
 
-    /// Raw Logos tokens (no context-sensitive keyword resolution), for
-    /// testing the keyword regexes in isolation.
+    /// Raw tokens (no context-sensitive keyword resolution), for testing the
+    /// keyword spellings in isolation.
     fn tokenize_keywords(input: &str) -> Vec<Token<'_>> {
-        Token::lexer(input).filter_map(Result::ok).collect()
+        tokenize_raw(input).into_iter().flatten().collect()
     }
 
     #[test]
@@ -1005,8 +920,7 @@ mod tests {
     #[test]
     fn test_backslash_starts_comment() {
         // Per the CPLEX spec, `\` starts a comment anywhere on a line
-        let tokens = tokenize_raw("\\");
-        assert_eq!(tokens, vec![Some(Token::LineComment)]);
+        assert_eq!(tokenize_raw("\\"), vec![]);
 
         // Glued to an identifier: the identifier ends and the comment swallows the rest
         assert_eq!(tokenize("x\\y + z"), vec![Token::Identifier("x")]);
@@ -1030,6 +944,8 @@ mod tests {
         assert_eq!(tokenize("\\* line one *\n * line two *\\ minimize"), vec![Token::SenseKw(Sense::Minimize)]);
         // ... and the comment ends at the first `*\`
         assert_eq!(tokenize(r"\* a *\ x \* b *\"), vec![Token::Identifier("x")]);
+        // An unterminated block opener is only an empty comment
+        assert_eq!(tokenize(r"\* a"), vec![Token::Star, Token::Identifier("a")]);
     }
 
     #[test]

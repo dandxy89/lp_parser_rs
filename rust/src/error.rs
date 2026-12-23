@@ -233,7 +233,7 @@ fn build_parse_context(source: &str, position: usize) -> Option<Box<ParseContext
     Some(Box::new(ParseContext { line: loc.line, column: loc.column, snippet }))
 }
 
-/// Convert from LALRPOP parsing errors to our custom error type.
+/// Convert from the LP grammar's errors to our custom error type.
 impl<'input> From<lalrpop_util::ParseError<usize, Token<'input>, LexerError>> for LpParseError {
     fn from(err: lalrpop_util::ParseError<usize, Token<'input>, LexerError>) -> Self {
         match err {
