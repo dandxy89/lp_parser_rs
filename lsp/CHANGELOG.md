@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.3](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.2...lp-lsp-v1.2.3) (2026-12-24)
+
+
+### Continuous Integration
+
+* **deps:** bump semver from 7.8.5 to 7.8.6 in /lsp/editors/vscode ([#261](https://github.com/dandxy89/lp_parser_rs/issues/261)) ([aec4f54](https://github.com/dandxy89/lp_parser_rs/commit/aec4f5408cc6920468f2af26fd08a6053efb8f86))
+
 ## [1.2.2](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.1...lp-lsp-v1.2.2) (2026-12-08)
 
 
