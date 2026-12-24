@@ -30,14 +30,13 @@
 
 use std::fmt::Write;
 
-use logos::Logos;
-
 use crate::NUMERIC_EPSILON;
 use crate::error::{LpParseError, LpResult};
 use crate::interner::{NameId, NameInterner};
 use crate::lexer::Token;
 use crate::model::{Coefficient, Constraint, ConstraintClass, GeneralFunction, Objective, ObjectiveAttributes, QuadraticTerm, Variable};
 use crate::problem::LpProblem;
+use crate::scanner::scan;
 
 /// Options for controlling LP file output format.
 #[derive(Debug, Clone)]
@@ -160,9 +159,7 @@ pub(crate) fn check_lp_name(name: &str, kind: &str) -> LpResult<()> {
     // Lex without the context-sensitive keyword adapter: a keyword can read
     // back as a name in one position but not another (e.g. `bin` alone on a
     // line in a generals section), so reject every keyword outright.
-    let mut tokens = Token::lexer(name);
-    let is_identifier = matches!(tokens.next(), Some(Ok(Token::Identifier(ident))) if ident == name);
-    if is_identifier && tokens.next().is_none() {
+    if matches!(scan(name, &mut 0), Some((Ok(Token::Identifier(ident)), ..)) if ident == name) {
         Ok(())
     } else {
         Err(LpParseError::validation_error(format!(

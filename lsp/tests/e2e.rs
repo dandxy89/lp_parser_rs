@@ -896,7 +896,6 @@ mod fake_solver {
     //! `lp/solve` against stand-in helper scripts: protocol, errors,
     //! cancellation and progress without needing `HiGHS`.
 
-    use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
 
     use super::*;
@@ -915,8 +914,13 @@ mod fake_solver {
     fn helper_with_info(dir: &Path, info: &str, solve_body: &str) -> PathBuf {
         let path = dir.join("lp-highs");
         let script = format!("#!/bin/sh\ncase \"$1\" in\ninfo) echo '{info}' ;;\nsolve)\n{solve_body}\n;;\n*) exit 2 ;;\nesac\n");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // `install` creates the executable, so this process never holds it open
+        // for writing. Otherwise a parallel test's fork can inherit that
+        // descriptor, and running the script fails with ETXTBSY on Linux.
+        let source = dir.join("lp-highs.sh");
+        std::fs::write(&source, script).unwrap();
+        let status = std::process::Command::new("install").args(["-m", "755"]).args([&source, &path]).status().unwrap();
+        assert!(status.success(), "install {}: {status}", path.display());
         path
     }
 

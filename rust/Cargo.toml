@@ -33,7 +33,6 @@ indexmap = "2.7"
 lalrpop-util = { version = "0.23" }
 lp-solvers = { version = "1.2", optional = true }
 memmap2 = { version = "0.9", optional = true }
-logos = "0.16"
 regex = { version = "1.10", optional = true }
 rustc-hash = "2.1"
 serde = { version = "1.0", features = ["derive"], optional = true }
@@ -45,9 +44,6 @@ toml = { version = "1.1", default-features = false, features = ["std", "parse", 
 [[bench]]
 name = "mps"
 harness = false
-
-[build-dependencies]
-lalrpop = { version = "0.23.1" }
 
 [dev-dependencies]
 criterion = "0.8.2"
@@ -76,9 +72,6 @@ diff = ["serde"]
 lp-solvers = ["dep:lp-solvers"]
 serde = ["dep:serde"]
 test-cbc = ["lp-solvers"]
-
-[package.metadata.cargo-machete]
-ignored = ["lalrpop"]
 
 [lints]
 workspace = true

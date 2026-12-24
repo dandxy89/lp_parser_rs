@@ -1,6 +1,6 @@
 //! Assembly of flat objective/constraint element lists into raw model types.
 //!
-//! The LALRPOP grammar cannot decide with one token of lookahead whether
+//! The LP grammar cannot decide with one token of lookahead whether
 //! `... + 10 obj2: y` ends an objective with the constant `10` or scales a
 //! variable named `obj2`, so the grammar collects each section body as a flat
 //! list of [`Elem`]s and the functions here assemble entries with unbounded
