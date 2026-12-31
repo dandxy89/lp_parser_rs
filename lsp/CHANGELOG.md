@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.3](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.2...lp-lsp-v1.2.3) (2026-12-31)
+
+
+### Continuous Integration
+
+* **deps:** bump @isaacs/nonrecursive-glob-match in /lsp/editors/vscode ([#265](https://github.com/dandxy89/lp_parser_rs/issues/265)) ([724dede](https://github.com/dandxy89/lp_parser_rs/commit/724dede26d31c04f68dcf0887528b2415501de84))
+* **deps:** bump minimatch from 11.0.11 to 11.0.31 in /lsp/editors/vscode ([#264](https://github.com/dandxy89/lp_parser_rs/issues/264)) ([87d56c7](https://github.com/dandxy89/lp_parser_rs/commit/87d56c72196d5f13b2134585ea58e30bdf8fe38b))
+* **deps:** bump semver from 7.8.5 to 7.8.6 in /lsp/editors/vscode ([#261](https://github.com/dandxy89/lp_parser_rs/issues/261)) ([aec4f54](https://github.com/dandxy89/lp_parser_rs/commit/aec4f5408cc6920468f2af26fd08a6053efb8f86))
+
 ## [1.2.2](https://github.com/dandxy89/lp_parser_rs/compare/lp-lsp-v1.2.1...lp-lsp-v1.2.2) (2026-12-08)
 
 
